@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { LevelDef, MISSION_LABEL, MissionKey } from '../game/levels';
 import { Game, createGame, update, result, Input } from '../game/engine';
 import { Stage } from '../three/stage';
-import { COLORS, FONTS } from '../ui/theme';
+import { COLORS, FONTS, TEXT_SHADOW } from '../ui/theme';
 import { Btn, Modal, Stars } from '../ui/kit';
 
 type Phase = 'loading' | 'intro' | 'play' | 'pause' | 'win' | 'lose';
@@ -28,7 +28,6 @@ const snap = (g: Game, st: Stage | null): Hud => ({
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const SHORT: Record<MissionKey, string> = { fish: 'Balık', friend: 'Dost', landmark: 'Keşif', kitten: 'Yavru' };
-const DOT: Record<MissionKey, string> = { fish: COLORS.sky, friend: COLORS.pink, landmark: '#2fb4ff', kitten: '#ffd36e' };
 
 // The game in 3D: three.js draws into an expo-gl surface; the controls and panels are React Native views.
 export function Game3DScreen(props: {
@@ -161,7 +160,7 @@ export function Game3DScreen(props: {
   }, []);
 
   // Touch: drag anywhere for the joystick, hold the round button to run.
-  const sprintZone = (x: number, y: number) => x > width - 140 && y > height - 210 - insets.bottom;
+  const sprintZone = (x: number, y: number) => x > width - 120 && y > height - 170 - insets.bottom;
   const onTouch = (e: GestureResponderEvent, kind: 'start' | 'move' | 'end') => {
     const t = touches.current;
     for (const tc of e.nativeEvent.changedTouches) {
@@ -226,61 +225,67 @@ export function Game3DScreen(props: {
       />
 
       {stick && (
-        <View pointerEvents="none" style={[s.stickBase, { left: stick.ox - 55, top: stick.oy - 55 }]}>
-          <View style={[s.stickKnob, { left: stick.x - stick.ox + 55 - 24, top: stick.y - stick.oy + 55 - 24 }]} />
+        <View pointerEvents="none" style={[s.stickBase, { left: stick.ox - 48, top: stick.oy - 48 }]}>
+          <View style={[s.stickKnob, { left: stick.x - stick.ox + 48 - 17, top: stick.y - stick.oy + 48 - 17 }]} />
         </View>
       )}
 
       {hud && (
-        <View pointerEvents="box-none" style={[s.top, { paddingTop: insets.top + 8 }]}>
+        <View pointerEvents="none" style={[s.scrim, { height: insets.top + 130 }]}>
+          {[0.16, 0.12, 0.08, 0.045, 0.02].map((o, i) => (
+            <View key={i} style={{ flex: 1, backgroundColor: `rgba(30,18,10,${o})` }} />
+          ))}
+        </View>
+      )}
+
+      {hud && (
+        <View pointerEvents="box-none" style={[s.top, { paddingTop: insets.top + 6 }]}>
           <View pointerEvents="box-none" style={s.row}>
-            <Pressable accessibilityLabel="Duraklat" onPress={() => phase === 'play' && go('pause')} style={s.iconBtn}>
+            <Pressable accessibilityLabel="Duraklat" hitSlop={10} onPress={() => phase === 'play' && go('pause')} style={s.round}>
               <View style={s.pauseBar} />
               <View style={s.pauseBar} />
             </Pressable>
-            <View style={s.pill}>
+            <View style={s.hearts}>
               {Array.from({ length: hud.maxLives }, (_, i) => (
-                <Text key={i} style={[s.heart, i >= hud.lives && s.heartOff]}>♥</Text>
+                <Text key={i} style={[s.heart, i >= hud.lives && s.heartOff]}>{i < hud.lives ? '♥' : '♡'}</Text>
               ))}
             </View>
-            <View style={s.pill}>
-              <Text style={s.pillText}>{hud.score}</Text>
-              <Text style={s.pillSub}> puan</Text>
+            <View style={{ flex: 1 }} />
+            <View style={s.scoreBox}>
+              <Text style={s.score}>{hud.score}</Text>
+              <Text style={[s.time, hud.t > level.par && { color: '#ffb199' }]}>{fmt(hud.t)}</Text>
             </View>
-            <View style={[s.pill, { marginLeft: 'auto' }]}>
-              <Text style={[s.pillText, hud.t > level.par && { color: COLORS.terra }]}>{fmt(hud.t)}</Text>
-            </View>
-            <Pressable accessibilityLabel="Kamera uzaklığı" onPress={() => setZoom((z) => (z === 1 ? 1.9 : z > 1 ? 0.7 : 1))} style={s.iconBtn}>
-              <Text style={s.zoomText}>{zoom === 1 ? '−' : zoom > 1 ? '+' : '○'}</Text>
+            <Pressable accessibilityLabel="Kamera uzaklığı" hitSlop={10} onPress={() => setZoom((z) => (z === 1 ? 1.9 : z > 1 ? 0.7 : 1))} style={s.round}>
+              <View style={[s.lens, { width: zoom > 1 ? 8 : zoom < 1 ? 16 : 12, height: zoom > 1 ? 8 : zoom < 1 ? 16 : 12 }]} />
             </Pressable>
           </View>
+
           <View style={s.missions}>
             {keysOf(hud).map((k) => {
               const ok = hud.counts[k] >= hud.need[k];
               return (
                 <View key={k} style={s.mRow}>
-                  <View style={[s.dot, { backgroundColor: DOT[k] }]} />
+                  <View style={[s.tick, ok && s.tickOn]} />
                   <Text style={[s.mText, ok && s.mDone]}>
-                    {SHORT[k]} {Math.min(hud.counts[k], hud.need[k])}/{hud.need[k]}
+                    {SHORT[k]} <Text style={s.mCount}>{Math.min(hud.counts[k], hud.need[k])}/{hud.need[k]}</Text>
                   </Text>
                 </View>
               );
             })}
           </View>
+
           {hud.compass && phase === 'play' && (
-            <View style={s.compass}>
-              <View style={[s.arrowWrap, { transform: [{ rotate: `${hud.compass.angle}rad` }] }]}>
-                <View style={s.arrowHead} />
-                <View style={s.arrowTail} />
+            <View pointerEvents="none" style={[s.compass, { top: insets.top + 2 }]}>
+              <View style={{ transform: [{ rotate: `${hud.compass.angle}rad` }] }}>
+                <View style={s.chevron} />
               </View>
-              <View style={{ flexShrink: 1 }}>
-                <Text numberOfLines={1} style={s.compassLabel}>{hud.compass.label}</Text>
-                <Text style={s.compassDist}>{Math.round(hud.compass.dist)} m</Text>
-              </View>
+              <Text numberOfLines={1} style={s.compassLabel}>{hud.compass.label}</Text>
+              <Text style={s.compassDist}>{Math.round(hud.compass.dist)} m</Text>
             </View>
           )}
+
           {hud.toast && phase === 'play' && (
-            <View style={s.toast}>
+            <View pointerEvents="none" style={s.toast}>
               <Text style={s.toastText}>{hud.toast}</Text>
             </View>
           )}
@@ -288,9 +293,9 @@ export function Game3DScreen(props: {
       )}
 
       {phase === 'play' && hud && (
-        <View pointerEvents="none" style={[s.sprint, { bottom: insets.bottom + 34 }]}>
+        <View pointerEvents="none" style={[s.sprint, { bottom: insets.bottom + 40 }]}>
           <View style={[s.sprintRing, input.current.sprint && s.sprintOn]}>
-            <Text style={s.sprintText}>Koş</Text>
+            <Text style={[s.sprintText, input.current.sprint && { color: COLORS.ink }]}>KOŞ</Text>
           </View>
           <View style={s.stamina}>
             <View style={[s.staminaFill, { width: `${Math.round(hud.stamina * 100)}%` }]} />
@@ -302,27 +307,25 @@ export function Game3DScreen(props: {
 
       {phase === 'loading' && (
         <Modal>
-          <Text style={s.mTitle}>{level.name}</Text>
-          <Text style={s.mBody}>Sokaklar çiziliyor…</Text>
+          <Text style={s.kicker}>{level.name}</Text>
+          <Text style={s.mBody}>Sokaklar kuruluyor…</Text>
         </Modal>
       )}
 
       {phase === 'intro' && hud && (
         <Modal>
-          <Text style={s.kicker}>Gerçek harita · {level.name}</Text>
+          <Text style={s.kicker}>{level.name}</Text>
           <Text style={s.mTitle}>{level.sub}</Text>
-          <View style={{ gap: 8, marginVertical: 14 }}>
+          <View style={s.list}>
             {keysOf(hud).map((k) => (
-              <View key={k} style={s.mRow}>
-                <View style={[s.dot, { backgroundColor: DOT[k] }]} />
-                <Text style={s.mBody}>
-                  {MISSION_LABEL[k]}: <Text style={s.strong}>{k === 'landmark' ? hud.landmarks.map((l) => l.label).join(', ') : hud.need[k]}</Text>
-                </Text>
+              <View key={k} style={s.listRow}>
+                <Text style={s.listK}>{MISSION_LABEL[k]}</Text>
+                <Text style={s.listV} numberOfLines={2}>{k === 'landmark' ? hud.landmarks.map((l) => l.label).join(', ') : hud.need[k]}</Text>
               </View>
             ))}
           </View>
           <Text style={s.hint}>
-            Ekranın solunda sürükleyerek yürü, sağında sürükleyerek etrafına bak. Sağ alttaki tuşa basılı tutarak koş. Köpeklerden ve arabalardan uzak dur. Pusula ve sarı ışık seni sıradaki göreve götürür.
+            Solda sürükle: yürü. Sağda sürükle: etrafına bak. Koş tuşunu basılı tut: koş. Köpeklerden ve arabalardan uzak dur; yukarıdaki ok sıradaki yeri gösterir.
           </Text>
           <Btn label="Başla" onPress={() => go('play')} />
         </Modal>
@@ -330,8 +333,9 @@ export function Game3DScreen(props: {
 
       {phase === 'pause' && (
         <Modal>
+          <Text style={s.kicker}>{level.name}</Text>
           <Text style={s.mTitle}>Mola</Text>
-          <View style={{ gap: 10, marginTop: 12 }}>
+          <View style={{ gap: 10, marginTop: 18 }}>
             <Btn label="Devam et" onPress={() => go('play')} />
             <Btn ghost label="Baştan başla" onPress={() => setRun((r) => r + 1)} />
             <Btn ghost label="Semtlere dön" onPress={props.onExit} />
@@ -342,14 +346,14 @@ export function Game3DScreen(props: {
       {(phase === 'win' || phase === 'lose') && outcome && (
         <Modal>
           <Text style={s.kicker}>{level.name}</Text>
-          <Text style={s.mTitle}>{phase === 'win' ? 'Semt senin!' : 'Canın kalmadı'}</Text>
-          {phase === 'win' && <Stars n={outcome.stars} size={40} />}
+          <Text style={s.mTitle}>{phase === 'win' ? 'Semt senin' : 'Canın kalmadı'}</Text>
+          {phase === 'win' && <View style={{ marginTop: 8 }}><Stars n={outcome.stars} size={26} /></View>}
           <View style={s.table}>
             <Line k="Görev puanı" v={outcome.base} />
             {phase === 'win' && <Line k="Süre bonusu" v={outcome.timeBonus} />}
             {phase === 'win' && <Line k="Hiç yakalanmadın" v={outcome.noHit} />}
             <Line k="Toplam" v={outcome.total} big />
-            <Line k="Kazanılan tecrübe" v={phase === 'win' ? outcome.xp : Math.floor(outcome.xp / 2)} suffix=" XP" />
+            <Line k="Tecrübe" v={phase === 'win' ? outcome.xp : Math.floor(outcome.xp / 2)} suffix=" XP" />
           </View>
           <View style={{ gap: 10 }}>
             {phase === 'win' && props.hasNext && <Btn label="Sonraki semt" onPress={props.onNext} />}
@@ -364,79 +368,77 @@ export function Game3DScreen(props: {
 
 function Line({ k, v, big, suffix = '' }: { k: string; v: number; big?: boolean; suffix?: string }) {
   return (
-    <View style={s.line}>
-      <Text style={[s.lineK, big && s.lineBig]}>{k}</Text>
+    <View style={[s.line, big && s.lineTop]}>
+      <Text style={[s.lineK, big && s.lineBigK]}>{k}</Text>
       <Text style={[s.lineV, big && s.lineBig]}>{v}{suffix}</Text>
     </View>
   );
 }
 
+const HAIR = StyleSheet.hairlineWidth * 2;
+const GLASS = 'rgba(24,16,12,0.22)';
+const WHITE = 'rgba(255,255,255,0.92)';
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.sea, overflow: 'hidden' },
-  top: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: 12, gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconBtn: {
-    width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(11,34,54,0.88)', alignItems: 'center',
-    justifyContent: 'center', flexDirection: 'row', gap: 4,
+  root: { flex: 1, backgroundColor: '#f1bf9f', overflow: 'hidden' },
+  top: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: 14, gap: 10 },
+  scrim: { position: 'absolute', left: 0, right: 0, top: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  round: {
+    width: 34, height: 34, borderRadius: 17, borderWidth: HAIR, borderColor: 'rgba(255,255,255,0.7)', backgroundColor: GLASS,
+    alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 3,
   },
-  pauseBar: { width: 4, height: 15, borderRadius: 2, backgroundColor: COLORS.cream },
-  zoomText: { color: COLORS.cream, fontFamily: FONTS.bold, fontSize: 22, lineHeight: 26 },
-  pill: {
-    height: 44, paddingHorizontal: 12, borderRadius: 14, backgroundColor: 'rgba(11,34,54,0.88)', flexDirection: 'row',
-    alignItems: 'center', gap: 2,
+  pauseBar: { width: 2, height: 11, borderRadius: 1, backgroundColor: WHITE },
+  lens: { borderRadius: 8, borderWidth: 1.5, borderColor: WHITE },
+  hearts: { flexDirection: 'row', gap: 3 },
+  heart: { color: '#ff8fae', fontSize: 15, lineHeight: 18, ...TEXT_SHADOW },
+  heartOff: { color: 'rgba(255,255,255,0.75)' },
+  scoreBox: { alignItems: 'flex-end' },
+  score: { color: WHITE, fontFamily: FONTS.display, fontSize: 22, lineHeight: 25, ...TEXT_SHADOW },
+  time: { color: 'rgba(255,255,255,0.8)', fontFamily: FONTS.medium, fontSize: 11, letterSpacing: 0.6, fontVariant: ['tabular-nums'], ...TEXT_SHADOW },
+  missions: { alignSelf: 'flex-start', gap: 5, paddingLeft: 2 },
+  mRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  tick: { width: 7, height: 7, borderRadius: 4, borderWidth: 1.2, borderColor: WHITE },
+  tickOn: { backgroundColor: '#bfe8b0', borderColor: '#bfe8b0' },
+  mText: { color: WHITE, fontFamily: FONTS.medium, fontSize: 12.5, ...TEXT_SHADOW },
+  mCount: { color: 'rgba(255,255,255,0.72)', fontFamily: FONTS.body, fontVariant: ['tabular-nums'] },
+  mDone: { opacity: 0.6, textDecorationLine: 'line-through' },
+  compass: { position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: 120 },
+  chevron: {
+    width: 13, height: 13, borderLeftWidth: 2, borderTopWidth: 2, borderColor: WHITE, transform: [{ rotate: '45deg' }], marginTop: 6,
   },
-  pillText: { color: COLORS.cream, fontFamily: FONTS.bold, fontSize: 17 },
-  pillSub: { color: COLORS.muted, fontFamily: FONTS.body, fontSize: 13 },
-  heart: { color: COLORS.pink, fontSize: 19, lineHeight: 24 },
-  heartOff: { color: 'rgba(255,255,255,0.22)' },
-  missions: {
-    alignSelf: 'flex-start', backgroundColor: 'rgba(11,34,54,0.82)', borderRadius: 14, paddingVertical: 8,
-    paddingHorizontal: 12, gap: 4,
-  },
-  mRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 9, height: 9, borderRadius: 5 },
-  mText: { color: COLORS.cream, fontFamily: FONTS.bold, fontSize: 14 },
-  mDone: { color: '#8fe3a1', textDecorationLine: 'line-through' },
+  compassLabel: { color: WHITE, fontFamily: FONTS.medium, fontSize: 12, marginTop: 2, ...TEXT_SHADOW },
+  compassDist: { color: 'rgba(255,255,255,0.75)', fontFamily: FONTS.body, fontSize: 10.5, letterSpacing: 0.4, ...TEXT_SHADOW },
   toast: {
-    alignSelf: 'center', backgroundColor: COLORS.cream, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 16,
-    maxWidth: 340, marginTop: 4,
+    alignSelf: 'center', backgroundColor: 'rgba(247,241,230,0.94)', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14,
+    maxWidth: 300, marginTop: 4,
   },
-  compass: {
-    alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(11,34,54,0.82)',
-    borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12, maxWidth: 260,
-  },
-  arrowWrap: { width: 30, height: 30, alignItems: 'center' },
-  arrowHead: {
-    width: 0, height: 0, borderLeftWidth: 9, borderRightWidth: 9, borderBottomWidth: 13,
-    borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: COLORS.gold,
-  },
-  arrowTail: { width: 6, height: 13, backgroundColor: COLORS.gold, borderBottomLeftRadius: 2, borderBottomRightRadius: 2 },
-  compassLabel: { color: COLORS.cream, fontFamily: FONTS.bold, fontSize: 14 },
-  compassDist: { color: COLORS.muted, fontFamily: FONTS.body, fontSize: 12 },
-  toastText: { color: COLORS.sea, fontFamily: FONTS.bold, fontSize: 15, textAlign: 'center' },
-  stickBase: {
-    position: 'absolute', width: 110, height: 110, borderRadius: 55, borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.5)', backgroundColor: 'rgba(11,34,54,0.25)',
-  },
-  stickKnob: { position: 'absolute', width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(251,241,222,0.9)' },
-  sprint: { position: 'absolute', right: 22, alignItems: 'center', gap: 8 },
+  toastText: { color: COLORS.ink, fontFamily: FONTS.medium, fontSize: 13, textAlign: 'center' },
+  stickBase: { position: 'absolute', width: 96, height: 96, borderRadius: 48, borderWidth: HAIR, borderColor: 'rgba(255,255,255,0.75)', backgroundColor: 'rgba(24,16,12,0.1)' },
+  stickKnob: { position: 'absolute', width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.85)' },
+  sprint: { position: 'absolute', right: 26, alignItems: 'center', gap: 8 },
   sprintRing: {
-    width: 92, height: 92, borderRadius: 46, backgroundColor: COLORS.gold, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 4, borderColor: COLORS.goldDark,
+    width: 66, height: 66, borderRadius: 33, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.85)', backgroundColor: GLASS,
+    alignItems: 'center', justifyContent: 'center',
   },
-  sprintOn: { backgroundColor: '#ffc56b', transform: [{ scale: 0.94 }] },
-  sprintText: { fontFamily: FONTS.display, fontSize: 24, color: '#3a2006' },
-  stamina: { width: 84, height: 8, borderRadius: 4, backgroundColor: 'rgba(11,34,54,0.8)', overflow: 'hidden' },
-  staminaFill: { height: 8, backgroundColor: '#8fe3a1' },
-  attr: { position: 'absolute', left: 10, color: 'rgba(255,255,255,0.8)', fontSize: 11, fontFamily: FONTS.body },
-  kicker: { color: COLORS.gold, fontFamily: FONTS.bold, fontSize: 14 },
-  mTitle: { color: COLORS.cream, fontFamily: FONTS.display, fontSize: 32, lineHeight: 36, marginTop: 2 },
-  mBody: { color: COLORS.cream, fontFamily: FONTS.body, fontSize: 16, flexShrink: 1 },
-  strong: { fontFamily: FONTS.bold, color: COLORS.gold },
-  hint: { color: COLORS.muted, fontFamily: FONTS.body, fontSize: 14, marginBottom: 16, lineHeight: 20 },
-  table: { marginVertical: 16, gap: 6 },
-  line: { flexDirection: 'row', justifyContent: 'space-between' },
-  lineK: { color: COLORS.muted, fontFamily: FONTS.body, fontSize: 16 },
-  lineV: { color: COLORS.cream, fontFamily: FONTS.bold, fontSize: 16 },
-  lineBig: { color: COLORS.gold, fontSize: 20, fontFamily: FONTS.display },
+  sprintOn: { backgroundColor: 'rgba(255,255,255,0.88)' },
+  sprintText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 2.2, color: WHITE },
+  stamina: { width: 44, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.3)', overflow: 'hidden' },
+  staminaFill: { height: 2, backgroundColor: WHITE },
+  attr: { position: 'absolute', left: 12, color: 'rgba(255,255,255,0.7)', fontSize: 9, fontFamily: FONTS.body },
+  kicker: { color: COLORS.inkSoft, fontFamily: FONTS.medium, fontSize: 11, letterSpacing: 1.6, textTransform: 'uppercase' },
+  mTitle: { color: COLORS.ink, fontFamily: FONTS.display, fontSize: 27, lineHeight: 32, marginTop: 4 },
+  mBody: { color: COLORS.ink, fontFamily: FONTS.body, fontSize: 15, marginTop: 6 },
+  list: { marginTop: 16, marginBottom: 14, borderTopWidth: HAIR, borderColor: COLORS.hair },
+  listRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 9, borderBottomWidth: HAIR, borderColor: COLORS.hair },
+  listK: { color: COLORS.inkSoft, fontFamily: FONTS.body, fontSize: 14 },
+  listV: { color: COLORS.ink, fontFamily: FONTS.medium, fontSize: 14, flexShrink: 1, textAlign: 'right' },
+  hint: { color: COLORS.inkSoft, fontFamily: FONTS.body, fontSize: 13, marginBottom: 18, lineHeight: 19 },
+  table: { marginVertical: 18 },
+  line: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
+  lineTop: { borderTopWidth: HAIR, borderColor: COLORS.hair, marginTop: 6, paddingTop: 10 },
+  lineK: { color: COLORS.inkSoft, fontFamily: FONTS.body, fontSize: 14 },
+  lineV: { color: COLORS.ink, fontFamily: FONTS.medium, fontSize: 14, fontVariant: ['tabular-nums'] },
+  lineBigK: { color: COLORS.ink, fontFamily: FONTS.medium },
+  lineBig: { fontFamily: FONTS.display, fontSize: 20 },
 });

@@ -3,8 +3,8 @@ import { View, Text } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
-import { Baloo2_800ExtraBold } from '@expo-google-fonts/baloo-2';
-import { Nunito_600SemiBold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
+import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { LEVELS, rankOf } from './src/game/levels';
 import { Progress, EMPTY, loadProgress, saveProgress } from './src/store';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -16,7 +16,7 @@ import { COLORS } from './src/ui/theme';
 type Screen = { name: 'home' } | { name: 'districts' } | { name: 'game'; level: number };
 
 export default function App() {
-  const [fonts] = useFonts({ Baloo2_800ExtraBold, Nunito_600SemiBold, Nunito_800ExtraBold });
+  const [fonts] = useFonts({ Fraunces_600SemiBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const [progress, setProgress] = useState<Progress | null>(null);
   const [screen, setScreen] = useState<Screen>({ name: 'home' });
 
