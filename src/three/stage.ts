@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
-import { Game, nextTarget, getWorld, hintOn } from '../game/engine';
+import { Game, nextTarget, getWorld, hintOn, floorAt } from '../game/engine';
+import { CARDS } from '../game/story';
 import { blocked } from '../game/world';
 import { mulberry } from '../game/iso';
 import { buildCity, City } from './city';
@@ -93,6 +94,9 @@ export class Stage {
   private dynamic = new THREE.Group();
   private game: Game | null = null;
   private dist = 6.2;
+  private pose: P.CatPose = { sit: 0, lie: 0, groom: 0, air: 0, up: false };
+  // the map: the camera rises over the district, north up; drag to move it, pinch or buttons to zoom
+  map = { on: false, k: 0, x: 0, z: 0, h: 170 };
 
   constructor(level: LevelDef, aspect: number) {
     const s = this.scene;
@@ -145,6 +149,11 @@ export class Stage {
       return o;
     });
     this.cars = g.cars.map((c) => add(P.makeCar(c.color)) as THREE.Group);
+    for (const p of g.perches) {
+      const o = add(P.makePerch(p.kind, p.hl, p.hw, p.h));
+      o.position.set(p.x, GROUND, p.y);
+      o.rotation.y = -Math.atan2(p.ay, p.ax);
+    }
     this.npcs = (g.story?.npcs ?? []).map((n) => {
       const p = P.makePerson(n.type);
       add(p.root);
@@ -227,9 +236,18 @@ export class Stage {
     const c = g.cat;
 
     // cat
-    this.cat.root.position.set(c.x, GROUND, c.y);
+    this.cat.root.position.set(c.x, GROUND + c.z, c.y);
     this.cat.root.rotation.y = -c.heading;
     P.animate(this.cat, c.phase * 1.1, Math.min(1, c.speed / 6), t);
+    // standing still for a while the cat sits, washes a paw, then lies down
+    const ps = this.pose, ease = Math.min(1, dt * 6);
+    ps.sit += ((c.idle > 2.5 && c.idle < 16 ? 1 : 0) - ps.sit) * ease;
+    ps.groom += ((c.idle > 6 && c.idle < 10 ? 1 : 0) - ps.groom) * ease;
+    ps.lie += ((c.idle > 16 ? 1 : 0) - ps.lie) * Math.min(1, dt * 3);
+    ps.air += ((c.grounded ? 0 : 1) - ps.air) * Math.min(1, dt * 14);
+    ps.up = c.vz > 0;
+    P.posePet(this.cat, ps, t);
+    this.cat.root.children[1].position.y = 0.03 + (floorAt(g.perches, c.x, c.y, c.z) - c.z) / 1.7; // the shadow stays on what is below
     this.cat.root.visible = c.inv <= 0 || Math.floor(t * 12) % 2 === 0;
 
     // dogs
@@ -282,6 +300,7 @@ export class Stage {
     g.fish.forEach((f, i) => {
       const o = this.fish[i];
       o.root.visible = !f.got && !f.hidden;
+      o.root.position.y = GROUND + (f.z ?? 0);
       o.fish.position.y = 0.6 + Math.sin(t * 2.5 + f.bob) * 0.12;
       o.fish.rotation.y = t * 1.6 + f.bob;
       o.ring.scale.setScalar(1 + Math.sin(t * 3 + f.bob) * 0.08);
@@ -359,7 +378,7 @@ export class Stage {
     this.dist += (Math.min(want, free) - this.dist) * Math.min(1, dt * (free < this.dist ? 12 : 3));
     const d = this.dist;
     const shake = g.shake > 0 ? Math.sin(t * 60) * g.shake * 0.25 : 0;
-    const tx = c.x, ty = 0.75, tz = c.y;
+    const tx = c.x, ty = 0.75 + c.z * 0.8, tz = c.y;
     this.camera.position.set(
       tx + back[0] * d * Math.cos(this.cam.pitch) + shake,
       ty + d * Math.sin(this.cam.pitch) + 0.6,
@@ -368,6 +387,18 @@ export class Stage {
     // look a little past the cat so the street ahead and the sky fill the screen
     const ahead = 3.5 * (1 - Math.min(1, (this.cam.pitch - 0.2) * 1.4));
     this.camera.lookAt(tx - back[0] * ahead, ty + 0.9, tz - back[1] * ahead);
+    const m = this.map;
+    m.k += ((m.on ? 1 : 0) - m.k) * Math.min(1, dt * 4);
+    if (m.k > 0.001) {
+      const e = m.k * m.k * (3 - 2 * m.k);
+      const from = this.camera.position.clone();
+      const look = new THREE.Vector3(tx - back[0] * ahead, ty + 0.9, tz - back[1] * ahead);
+      this.camera.position.lerpVectors(from, new THREE.Vector3(m.x, m.h, m.z + m.h * 0.28), e);
+      this.camera.lookAt(look.lerp(new THREE.Vector3(m.x, 0, m.z), e));
+      const fog = this.scene.fog as THREE.Fog;
+      fog.near = 70 + e * 400;
+      fog.far = 340 + e * 1400;
+    }
     if (this.debugCam) {
       const [x, y, z, lx, ly, lz] = this.debugCam;
       this.camera.position.set(x, y, z);
@@ -375,6 +406,58 @@ export class Stage {
     }
     this.skyMesh.position.copy(this.camera.position);
     this.skylineMesh.position.set(this.camera.position.x, 55, this.camera.position.z);
+  }
+
+  setMap(on: boolean) {
+    const g = this.game;
+    if (on && g) {
+      this.map.x = g.cat.x;
+      this.map.z = g.cat.y;
+    }
+    this.map.on = on;
+  }
+  mapDrag(dx: number, dy: number, screenH: number) {
+    const k = (this.map.h * 1.3) / screenH; // metres per point, roughly
+    const w = this.game!.world;
+    this.map.x = Math.max(0, Math.min(w.w, this.map.x - dx * k));
+    this.map.z = Math.max(0, Math.min(w.h, this.map.z - dy * k));
+  }
+  mapZoom(f: number) {
+    this.map.h = Math.max(45, Math.min(520, this.map.h * f));
+  }
+  // Pins for the map, in screen points: the cat, the goal, the story's people and places, the dogs.
+  mapPins(W: number, H: number) {
+    const g = this.game;
+    if (!g) return [];
+    const v = new THREE.Vector3();
+    const out: { x: number; y: number; kind: 'cat' | 'goal' | 'npc' | 'card' | 'unknown' | 'dog' | 'place'; label: string }[] = [];
+    const put = (x: number, y: number, kind: (typeof out)[number]['kind'], label: string) => {
+      v.set(x, GROUND, y).project(this.camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;
+      out.push({ x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H, kind, label });
+    };
+    const st = g.story;
+    if (st) {
+      st.def.steps.forEach((s, i) => {
+        if (!s.card) return;
+        const found = st.cards.includes(s.card);
+        if (found || i <= st.i) put(st.targets[i].x, st.targets[i].y, found ? 'card' : 'place', CARDS[s.card]?.title ?? '');
+      });
+      for (const s of st.side) put(s.x, s.y, s.found ? 'card' : 'unknown', s.found ? CARDS[s.card]?.title ?? '' : '?');
+      const seen = new Set<string>();
+      const tgn = nextTarget(g);
+      for (const n of st.npcs) {
+        if (seen.has(n.name)) continue;
+        seen.add(n.name);
+        // the person you are looking for wears the goal colour instead of a second pin on top
+        put(n.x, n.y, tgn && Math.hypot(tgn.x - n.x, tgn.y - n.y) < 2 ? 'goal' : 'npc', n.name);
+      }
+    } else for (const l of g.landmarks) put(l.tx, l.ty, l.found ? 'card' : 'unknown', l.found ? l.label : '?');
+    for (const d of g.dogs) put(d.x, d.y, 'dog', '');
+    const tg = nextTarget(g);
+    if (tg && st && !st.npcs.some((n) => Math.hypot(tg.x - n.x, tg.y - n.y) < 2)) put(tg.x, tg.y, 'goal', tg.label);
+    put(g.cat.x, g.cat.y, 'cat', '');
+    return out;
   }
 
   private waterCache = new Map<number, boolean>();

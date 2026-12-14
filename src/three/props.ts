@@ -478,3 +478,67 @@ export function makeRibbon() {
   root.add(ring);
   return root;
 }
+
+// ---- things to jump on. Local x runs along the length, y up from the ground.
+const WOOD = '#a8774a', WOOD_D = '#7d5634';
+function crate(g: THREE.Group, x: number, y: number, s: number, tint: string) {
+  part(BOX, tint, x, y + s / 2, 0, s, s, s, g);
+  for (const k of [-1, 1]) {
+    part(BOX, WOOD_D, x, y + s / 2, k * (s / 2 + 0.005), s * 1.01, 0.05, 0.012, g);
+    part(BOX, WOOD_D, x + k * (s / 2 + 0.005), y + s / 2, 0, 0.012, 0.05, s * 1.01, g);
+  }
+  part(BOX, WOOD_D, x, y + s + 0.003, 0, s * 0.96, 0.008, 0.05, g);
+}
+export function makePerch(kind: 'crates' | 'stack' | 'wall' | 'bench', hl: number, hw: number, h: number) {
+  const g = new THREE.Group();
+  if (kind === 'crates') {
+    crate(g, -0.22, 0, 0.5, WOOD);
+    crate(g, 0.24, 0, 0.44, '#b98a5a');
+    part(BOX, '#6e8f4a', 0.24, 0.47, 0, 0.3, 0.05, 0.28, g); // a few greens left in the box
+  } else if (kind === 'stack') {
+    crate(g, 0, 0, 0.6, '#b98a5a');
+    crate(g, 0.02, 0.6, 0.5, WOOD);
+  } else if (kind === 'wall') {
+    part(BOX, '#c9b8a0', 0, h / 2, 0, hl * 2, h, hw * 2, g);
+    part(BOX, '#e3d7c3', 0, h + 0.03, 0, hl * 2 + 0.06, 0.06, hw * 2 + 0.08, g);
+    for (let i = 0; i < 5; i++) part(BOX, '#b3a38c', -hl + 0.25 + i * (hl * 2 - 0.5) / 4, h * (0.3 + (i % 2) * 0.35), hw + 0.002, 0.3, 0.12, 0.01, g);
+    part(SPHERE, '#5d8a45', hl * 0.55, h + 0.05, hw * 0.6, 0.35, 0.22, 0.14, g); // ivy over the top
+    part(SPHERE, '#4f7a3a', hl * 0.75, h * 0.6, hw + 0.04, 0.22, 0.3, 0.06, g);
+  } else {
+    for (const k of [-1, 1]) part(BOX, '#3a3a3a', k * (hl - 0.12), h / 2 - 0.02, 0, 0.05, h - 0.04, hw * 2, g);
+    for (let i = 0; i < 3; i++) part(BOX, '#9b6b43', 0, h - 0.02, -hw + 0.08 + i * (hw * 2 - 0.16) / 2, hl * 2, 0.04, 0.12, g);
+    for (let i = 0; i < 2; i++) part(BOX, '#9b6b43', 0, h + 0.18 + i * 0.16, -hw - 0.02, hl * 2, 0.1, 0.03, g);
+    for (const k of [-1, 1]) part(BOX, '#3a3a3a', k * (hl - 0.12), h + 0.2, -hw - 0.02, 0.04, 0.42, 0.04, g);
+  }
+  shadow(g, hl * 2.6, hw * 2.6 + 0.3);
+  return g;
+}
+
+// Poses on top of the walk cycle: 0 = standing, sit, lie, groom (a paw to the face), air (jumping).
+export interface CatPose { sit: number; lie: number; groom: number; air: number; up: boolean }
+export function posePet(a: Animal, p: CatPose, t: number) {
+  const mix = (v: number, to: number, k: number) => v + (to - v) * k;
+  const { sit, lie, groom, air } = p;
+  // sit: the body tips up around the hips, hind legs fold forward, front legs stay upright
+  a.body.rotation.z = mix(a.body.rotation.z, 0.55, sit);
+  a.body.position.x = mix(0, 0.17, sit);
+  a.body.position.y = mix(a.body.position.y, -0.01, sit);
+  for (const i of [0, 1]) a.legs[i].rotation.z = mix(a.legs[i].rotation.z, -0.55, sit);
+  for (const i of [2, 3]) a.legs[i].rotation.z = mix(a.legs[i].rotation.z, 0.75, sit);
+  a.head.rotation.z = mix(a.head.rotation.z, -0.5, sit);
+  // groom: one front paw up to the mouth, the head bobs over it
+  if (groom > 0) {
+    a.legs[0].rotation.z = mix(a.legs[0].rotation.z, 1.9, groom);
+    a.head.rotation.z = mix(a.head.rotation.z, -0.95 + Math.sin(t * 9) * 0.08, groom);
+    a.head.rotation.y = mix(0, 0.25, groom);
+  } else a.head.rotation.y = 0;
+  // lie: belly down, legs tucked under
+  a.body.position.y = mix(a.body.position.y, -0.15, lie);
+  for (const i of [0, 1]) a.legs[i].rotation.z = mix(a.legs[i].rotation.z, 1.45, lie);
+  for (const i of [2, 3]) a.legs[i].rotation.z = mix(a.legs[i].rotation.z, 1.35, lie);
+  a.head.rotation.z = mix(a.head.rotation.z, -0.08 + Math.sin(t * 0.5) * 0.03, lie);
+  // air: stretched out going up, front paws reaching down when falling
+  a.body.rotation.z = mix(a.body.rotation.z, p.up ? 0.3 : -0.15, air);
+  for (const i of [0, 1]) a.legs[i].rotation.z = mix(a.legs[i].rotation.z, p.up ? 0.9 : 0.35, air);
+  for (const i of [2, 3]) a.legs[i].rotation.z = mix(a.legs[i].rotation.z, p.up ? -0.9 : -0.35, air);
+}

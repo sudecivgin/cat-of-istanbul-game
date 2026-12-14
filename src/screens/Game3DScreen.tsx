@@ -4,13 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GLView, ExpoWebGLRenderingContext } from 'expo-gl';
 import * as THREE from 'three';
 import { LevelDef, MISSION_LABEL, MissionKey } from '../game/levels';
-import { Game, createGame, update, result, Input, askHint, hintOn, finishStory, StoryEvent } from '../game/engine';
+import { Game, createGame, update, result, Input, askHint, hintOn, finishStory, StoryEvent, wander } from '../game/engine';
 import { CARDS, cardsOf } from '../game/story';
 import { Stage } from '../three/stage';
 import { COLORS, FONTS, TEXT_SHADOW } from '../ui/theme';
 import { Btn, Modal, Stars } from '../ui/kit';
 
-type Phase = 'loading' | 'intro' | 'play' | 'story' | 'pause' | 'win' | 'lose';
+type Phase = 'loading' | 'intro' | 'play' | 'story' | 'pause' | 'map' | 'win' | 'lose';
+type Pin = ReturnType<Stage['mapPins']>[number];
 export type Outcome = ReturnType<typeof result> & { win: boolean };
 
 interface Hud {
@@ -19,7 +20,7 @@ interface Hud {
   landmarks: { label: string; found: boolean }[];
   compass: { angle: number; dist: number; label: string } | null;
   goal: string | null; clue: string | null; hint: boolean;
-  cards: number; cardsTotal: number; event: StoryEvent | null; quiz: number;
+  cards: number; cardsTotal: number; event: StoryEvent | null; quiz: number; free: boolean;
 }
 
 const snap = (g: Game, st: Stage | null): Hud => ({
@@ -34,6 +35,7 @@ const snap = (g: Game, st: Stage | null): Hud => ({
   cardsTotal: cardsOf(g.level.id).length,
   event: g.story?.queue[0] ?? null,
   quiz: g.story?.quiz ?? 0,
+  free: g.free,
 });
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -63,6 +65,9 @@ export function Game3DScreen(props: {
   const [zoom, setZoom] = useState(1);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [run, setRun] = useState(0);
+  const [pins, setPins] = useState<Pin[]>([]);
+  const mapTouch = useRef<{ id: number; x: number; y: number } | null>(null);
+  const pinch = useRef<number | null>(null);
   if (stage.current) stage.current.zoom = zoom;
 
   const onContextCreate = (ctx: ExpoWebGLRenderingContext) => {
@@ -117,13 +122,17 @@ export function Game3DScreen(props: {
           const kx = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
           const ky = (k.has('ArrowDown') || k.has('s') ? 1 : 0) - (k.has('ArrowUp') || k.has('w') ? 1 : 0);
           const l = Math.hypot(kx, ky) || 1;
-          input.current = { dx: kx / l, dy: ky / l, sprint: k.has('Shift') || input.current.sprint };
+          input.current = { ...input.current, dx: kx / l, dy: ky / l, sprint: k.has('Shift') || input.current.sprint };
           const turn = (k.has('ArrowRight') || k.has('e') ? 1 : 0) - (k.has('ArrowLeft') || k.has('q') ? 1 : 0);
           if (turn) st.drag(turn * dt * 260, 0, time);
         }
         const stick = input.current;
         const [wx, wy] = st.stickToWorld(stick.dx, stick.dy);
-        if (phaseRef.current === 'play') update(g, dt, { dx: wx, dy: wy, sprint: stick.sprint, world: true });
+        if (phaseRef.current === 'play') {
+          update(g, dt, { dx: wx, dy: wy, sprint: stick.sprint, world: true, jump: stick.jump, meow: stick.meow });
+          input.current.jump = false;
+          input.current.meow = false;
+        }
         if (phaseRef.current === 'play' && g.story?.queue.length) {
           setHud(snap(g, st));
           go('story');
@@ -132,6 +141,7 @@ export function Game3DScreen(props: {
         r.render(st.scene, st.camera);
         ctx.endFrameEXP();
         hudClock += dt;
+        if (phaseRef.current === 'map' || st.map.k > 0.01) setPins(phaseRef.current === 'map' && st.map.k > 0.6 ? st.mapPins(width, height) : []);
         if (g.hud !== lastHud || hudClock > 0.12) {
           lastHud = g.hud;
           hudClock = 0;
@@ -159,11 +169,14 @@ export function Game3DScreen(props: {
     if (Platform.OS !== 'web') return;
     const down = (e: KeyboardEvent) => {
       keys.current.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+      if (e.key === ' ' && !e.repeat) input.current.jump = true;
+      if (e.key === 'v' && !e.repeat) input.current.meow = true;
+      if (e.key === 'm' && !e.repeat) toggleMap();
       if (e.key === 'Escape') go(phaseRef.current === 'play' ? 'pause' : phaseRef.current === 'pause' ? 'play' : phaseRef.current);
     };
     const up = (e: KeyboardEvent) => {
       keys.current.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
-      if (!keys.current.size) input.current = { dx: 0, dy: 0, sprint: false };
+      if (!keys.current.size) input.current = { ...input.current, dx: 0, dy: 0, sprint: false };
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -177,6 +190,25 @@ export function Game3DScreen(props: {
   const sprintZone = (x: number, y: number) => x > width - 120 && y > height - 170 - insets.bottom;
   const onTouch = (e: GestureResponderEvent, kind: 'start' | 'move' | 'end') => {
     const t = touches.current;
+    if (phaseRef.current === 'map') {
+      const all = e.nativeEvent.touches;
+      if (all.length >= 2) {
+        const d = Math.hypot(all[0].pageX - all[1].pageX, all[0].pageY - all[1].pageY);
+        if (pinch.current) stage.current?.mapZoom(pinch.current / d);
+        pinch.current = d;
+        mapTouch.current = null;
+        return;
+      }
+      pinch.current = null;
+      const tc = e.nativeEvent.changedTouches[0];
+      if (!tc) return;
+      if (kind === 'end') mapTouch.current = null;
+      else if (kind === 'move' && mapTouch.current) {
+        stage.current?.mapDrag(tc.pageX - mapTouch.current.x, tc.pageY - mapTouch.current.y, height);
+        mapTouch.current = { id: Number(tc.identifier), x: tc.pageX, y: tc.pageY };
+      } else mapTouch.current = { id: Number(tc.identifier), x: tc.pageX, y: tc.pageY };
+      return;
+    }
     for (const tc of e.nativeEvent.changedTouches) {
       const id = Number(tc.identifier);
       const x = tc.pageX, y = tc.pageY;
@@ -232,6 +264,22 @@ export function Game3DScreen(props: {
     setHud(snap(g, stage.current));
     if (!g.story.queue.length) go('play');
   };
+  const toggleMap = () => {
+    const st = stage.current;
+    if (!st) return;
+    const p = phaseRef.current;
+    if (p === 'play') {
+      st.setMap(true);
+      input.current = { dx: 0, dy: 0, sprint: false };
+      setStick(null);
+      touches.current = { stick: null, sprint: null };
+      go('map');
+    } else if (p === 'map') {
+      st.setMap(false);
+      setPins([]);
+      go('play');
+    }
+  };
   const keysOf = (h: Hud) => (Object.keys(h.need) as MissionKey[]).filter((k) => h.need[k] > 0);
 
   return (
@@ -282,10 +330,22 @@ export function Game3DScreen(props: {
                 <Text style={[s.hintQ, hud.hint && { color: COLORS.ink }]}>?</Text>
               </Pressable>
             )}
+            <Pressable accessibilityLabel="Harita" hitSlop={10} onPress={toggleMap} style={s.round}>
+              <View style={s.mapIcon}>
+                {[0, 1, 2].map((i) => <View key={i} style={[s.mapFold, { transform: [{ skewY: i % 2 ? '-14deg' : '14deg' }] }]} />)}
+              </View>
+            </Pressable>
             <Pressable accessibilityLabel="Kamera uzaklığı" hitSlop={10} onPress={() => setZoom((z) => (z === 1 ? 1.9 : z > 1 ? 0.7 : 1))} style={s.round}>
               <View style={[s.lens, { width: zoom > 1 ? 8 : zoom < 1 ? 16 : 12, height: zoom > 1 ? 8 : zoom < 1 ? 16 : 12 }]} />
             </Pressable>
           </View>
+
+          {hud.free && phase === 'play' && (
+            <View pointerEvents="none" style={s.compass}>
+              <Text style={s.compassLabel}>Serbest gezinti</Text>
+              <Text style={s.compassDist}>{hud.cards < hud.cardsTotal ? 'Kaçırdığın kartpostallar hâlâ sokaklarda' : 'Bütün kartpostallar defterinde'}</Text>
+            </View>
+          )}
 
           {hud.compass && phase === 'play' && (
             <View pointerEvents="none" style={s.compass}>
@@ -303,7 +363,7 @@ export function Game3DScreen(props: {
             </View>
           )}
 
-          <View style={s.missions}>
+          <View style={[s.missions, phase === 'map' && { opacity: 0 }]}>
             {hud.cardsTotal > 0 && (
               <View style={s.mRow}>
                 <View style={[s.tick, s.tickCard, hud.cards >= hud.cardsTotal && s.tickOn]} />
@@ -340,6 +400,52 @@ export function Game3DScreen(props: {
             <View style={[s.staminaFill, { width: `${Math.round(hud.stamina * 100)}%` }]} />
           </View>
         </View>
+      )}
+
+      {phase === 'play' && hud && (
+        <>
+          <Pressable accessibilityLabel="Zıpla" onPressIn={() => { input.current.jump = true; }} style={[s.jump, { bottom: insets.bottom + 30 }]}>
+            <Text style={s.sprintText}>ZIPLA</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="Miyavla" onPressIn={() => { input.current.meow = true; }} style={[s.meow, { bottom: insets.bottom + 136 }]}>
+            <Text style={s.meowText}>miyav</Text>
+          </Pressable>
+        </>
+      )}
+
+      {phase === 'map' && (
+        <>
+          {pins.map((p, i) => (
+            <View key={i} pointerEvents="none" style={[s.pin, { left: p.x - 80, top: p.y }]}>
+              <View style={[s.pinDot, s[`pin_${p.kind}`]]}>
+                {p.kind === 'unknown' && <Text style={s.pinQ}>?</Text>}
+              </View>
+              {!!p.label && p.kind !== 'unknown' && (
+                <Text numberOfLines={1} style={[s.pinLabel, (p.kind === 'cat' || p.kind === 'goal') && s.pinLabelStrong]}>{p.label}</Text>
+              )}
+            </View>
+          ))}
+          <View pointerEvents="box-none" style={[s.mapBar, { paddingBottom: insets.bottom + 16 }]}>
+            <View style={s.mapCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.kicker}>Harita</Text>
+                <Text style={s.mapTitle}>{level.name}</Text>
+                <View style={s.legend}>
+                  <View style={[s.pinDot, s.pin_cat, s.legendDot, { width: 12, height: 12, borderWidth: 2 }]} /><Text style={s.legendText}>sen</Text>
+                  <View style={[s.pinDot, s.pin_goal, s.legendDot, { width: 12, height: 12 }]} /><Text style={s.legendText}>hedef</Text>
+                  <View style={[s.pinDot, s.pin_card, s.legendDot]} /><Text style={s.legendText}>bulunan</Text>
+                  <View style={[s.pinDot, s.pin_unknown, s.legendDot, { width: 12, height: 12 }]} /><Text style={s.legendText}>bulunmadı</Text>
+                  <View style={[s.pinDot, s.pin_dog, s.legendDot]} /><Text style={s.legendText}>köpek</Text>
+                </View>
+              </View>
+              <View style={s.zoomCol}>
+                <Pressable accessibilityLabel="Yakınlaş" hitSlop={6} onPress={() => stage.current?.mapZoom(0.7)} style={s.zoomBtn}><Text style={s.zoomText}>+</Text></Pressable>
+                <Pressable accessibilityLabel="Uzaklaş" hitSlop={6} onPress={() => stage.current?.mapZoom(1.45)} style={s.zoomBtn}><Text style={s.zoomText}>−</Text></Pressable>
+              </View>
+            </View>
+            <Btn label="Sokağa dön" onPress={toggleMap} />
+          </View>
+        </>
       )}
 
       <Text pointerEvents="none" style={[s.attr, { bottom: insets.bottom + 6 }]}>© OpenStreetMap katkıda bulunanlar</Text>
@@ -416,7 +522,15 @@ export function Game3DScreen(props: {
             <Line k="Tecrübe" v={phase === 'win' ? outcome.xp : Math.floor(outcome.xp / 2)} suffix=" XP" />
           </View>
           <View style={{ gap: 10 }}>
-            {phase === 'win' && props.hasNext && <Btn label="Sonraki semt" onPress={props.onNext} />}
+            {phase === 'win' && game.current?.story && (
+              <Text style={s.hint}>
+                {props.hasNext ? 'Sıradaki semt açıldı. ' : ''}İstersen {level.name}'ta kalıp kaçırdığın kartpostalları arayabilirsin.
+              </Text>
+            )}
+            {phase === 'win' && game.current?.story && (
+              <Btn label={`${level.name}'ta gezmeye devam et`} onPress={() => { if (game.current) wander(game.current); go('play'); }} />
+            )}
+            {phase === 'win' && props.hasNext && <Btn ghost={!!game.current?.story} label="Sonraki semt" onPress={props.onNext} />}
             <Btn ghost={phase === 'win'} label={phase === 'win' ? 'Tekrar oyna' : 'Tekrar dene'} onPress={() => setRun((r) => r + 1)} />
             <Btn ghost label="Semtlere dön" onPress={props.onExit} />
           </View>
@@ -614,6 +728,43 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   sprintOn: { backgroundColor: 'rgba(255,255,255,0.88)' },
+  jump: {
+    position: 'absolute', right: 108, width: 54, height: 54, borderRadius: 27, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: GLASS, alignItems: 'center', justifyContent: 'center',
+  },
+  meow: {
+    position: 'absolute', right: 30, height: 30, paddingHorizontal: 12, borderRadius: 15, borderWidth: HAIR, borderColor: 'rgba(255,255,255,0.75)',
+    backgroundColor: GLASS, alignItems: 'center', justifyContent: 'center',
+  },
+  meowText: { color: WHITE, fontFamily: FONTS.medium, fontSize: 12, fontStyle: 'italic', letterSpacing: 0.4 },
+  mapIcon: { flexDirection: 'row', gap: 0 },
+  mapFold: { width: 4.5, height: 11, borderWidth: 1.2, borderColor: WHITE, marginHorizontal: -0.6 },
+  pin: { position: 'absolute', width: 160, alignItems: 'center' },
+  pinDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: WHITE, marginTop: -6, alignItems: 'center', justifyContent: 'center' },
+  pin_cat: { width: 18, height: 18, borderRadius: 9, marginTop: -9, backgroundColor: '#f08a24', borderWidth: 3 },
+  pin_goal: { width: 16, height: 16, borderRadius: 8, marginTop: -8, backgroundColor: '#ffd36e' },
+  pin_npc: { backgroundColor: '#b3473a' },
+  pin_card: { backgroundColor: '#3f7a5a' },
+  pin_place: { backgroundColor: '#7c8a96' },
+  pin_unknown: { width: 16, height: 16, borderRadius: 8, marginTop: -8, backgroundColor: 'rgba(30,20,14,0.55)' },
+  pin_dog: { width: 9, height: 9, borderRadius: 5, marginTop: -4.5, backgroundColor: '#d64545', borderWidth: 1.5 },
+  pinQ: { color: WHITE, fontFamily: FONTS.bold, fontSize: 9, lineHeight: 11 },
+  pinLabel: {
+    marginTop: 4, color: WHITE, fontFamily: FONTS.medium, fontSize: 11, textAlign: 'center', backgroundColor: 'rgba(30,20,14,0.62)',
+    paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, overflow: 'hidden',
+  },
+  pinLabelStrong: { fontFamily: FONTS.bold, fontSize: 12 },
+  mapBar: { position: 'absolute', left: 14, right: 14, bottom: 0, gap: 10 },
+  mapCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 18, backgroundColor: COLORS.paper,
+  },
+  mapTitle: { color: COLORS.ink, fontFamily: FONTS.display, fontSize: 22, marginTop: 2 },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10, flexWrap: 'wrap' },
+  legendDot: { marginTop: 0, borderColor: COLORS.paper },
+  legendText: { color: COLORS.inkSoft, fontFamily: FONTS.body, fontSize: 11, marginRight: 6 },
+  zoomCol: { gap: 8 },
+  zoomBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: HAIR, borderColor: COLORS.hair, alignItems: 'center', justifyContent: 'center' },
+  zoomText: { color: COLORS.ink, fontFamily: FONTS.medium, fontSize: 18, lineHeight: 20 },
   sprintText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 2.2, color: WHITE },
   stamina: { width: 44, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.3)', overflow: 'hidden' },
   staminaFill: { height: 2, backgroundColor: WHITE },

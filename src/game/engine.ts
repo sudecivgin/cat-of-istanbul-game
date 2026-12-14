@@ -6,7 +6,11 @@ import {
 } from './world';
 
 // dx/dy are a screen direction for the 2D view, or a world direction (x east, y south) when world is set.
-export interface Input { dx: number; dy: number; sprint: boolean; world?: boolean }
+export interface Input { dx: number; dy: number; sprint: boolean; world?: boolean; jump?: boolean; meow?: boolean }
+
+// Things a cat can jump onto: crates, low garden walls, benches. A box in the street plane
+// (centre, unit direction along its length, half length, half width) and the height of its top.
+export interface Perch { x: number; y: number; ax: number; ay: number; hl: number; hw: number; h: number; kind: 'crates' | 'stack' | 'wall' | 'bench' }
 
 export type FriendType = 'teyze' | 'abla' | 'simitci' | 'balikci' | 'amca' | 'cocuk';
 const LINES: Record<FriendType, string[]> = {
@@ -21,8 +25,9 @@ const LINES: Record<FriendType, string[]> = {
 export interface Cat {
   x: number; y: number; face: 1 | -1; heading: number; phase: number; moving: boolean; inv: number;
   lives: number; maxLives: number; stamina: number; sprinting: boolean; speed: number; skin: CatSkin;
+  z: number; vz: number; grounded: boolean; idle: number; meow: number; // height, jump, seconds standing still, meow cooldown
 }
-export interface Fish { x: number; y: number; got: boolean; bob: number; story?: boolean; hidden?: boolean }
+export interface Fish { x: number; y: number; got: boolean; bob: number; story?: boolean; hidden?: boolean; z?: number }
 export interface Friend { x: number; y: number; type: FriendType; prog: number; done: boolean; face: 1 | -1 }
 export interface Landmark { label: string; x: number; y: number; tx: number; ty: number; found: boolean }
 export interface Kitten { x: number; y: number; state: 'hidden' | 'wait' | 'follow' | 'home'; skin: CatSkin; phase: number; face: 1 | -1; story?: boolean }
@@ -54,7 +59,8 @@ export interface Game {
   level: LevelDef; world: World; rank: number;
   t: number; over: null | 'win' | 'lose';
   cat: Cat; fish: Fish[]; friends: Friend[]; landmarks: Landmark[]; kittens: Kitten[];
-  nest: { x: number; y: number } | null; dogs: Dog[]; cars: Car[];
+  nest: { x: number; y: number } | null; dogs: Dog[]; cars: Car[]; perches: Perch[];
+  free: boolean; // the chapter is over and the cat just wanders
   score: number; hits: number; counts: Record<MissionKey, number>; need: Record<MissionKey, number>;
   floaters: Floater[]; toast: { text: string; t: number } | null; shake: number; hud: number; events: string[];
   story: StoryRun | null;
@@ -161,6 +167,38 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     })
     : [];
 
+  // perches stand at the edge of the street, against a wall, lined up with the road
+  const perches: Perch[] = [];
+  const kinds: Perch['kind'][] = ['crates', 'wall', 'bench', 'crates', 'wall'];
+  let placed = 0;
+  for (const s of [...pool].sort(() => rnd() - 0.5)) {
+    if (perches.length >= 26) break;
+    if (d2(s.x, s.y, start.x, start.y) < 6) continue;
+    if (perches.some((p) => d2(p.x, p.y, s.x, s.y) < 14)) continue;
+    const road = world.roads[s.road];
+    if (road.cls === 'main') continue;
+    const [, , tx, ty] = pointAt(road, s.s);
+    const side = rnd() < 0.5 ? 1 : -1;
+    const nx = -ty * side, ny = tx * side;
+    let edge = 0;
+    for (let d = 0.6; d < 6; d += 0.3) {
+      if (!free(world, s.x + nx * d, s.y + ny * d, 0.5)) break;
+      edge = d;
+    }
+    if (edge < 1.6) continue;
+    const kind = kinds[placed++ % kinds.length];
+    const dims = { crates: [0.45, 0.4, 0.55], stack: [0.36, 0.36, 1.1], wall: [1.3, 0.2, 0.85], bench: [0.8, 0.24, 0.46] }[kind];
+    const off = edge - dims[1] - 0.15;
+    const p: Perch = { x: s.x + nx * off, y: s.y + ny * off, ax: tx, ay: ty, hl: dims[0], hw: dims[1], h: dims[2], kind };
+    perches.push(p);
+    if (kind === 'crates') {
+      // a taller stack next to it, reached from the low crates; a fish waits on top
+      const q: Perch = { ...p, x: p.x + tx * 0.82, y: p.y + ty * 0.82, hl: 0.36, hw: 0.36, h: 1.1, kind: 'stack' };
+      perches.push(q);
+      if (perches.filter((o) => o.kind === 'stack').length <= 5) fish.push({ x: q.x, y: q.y, got: false, bob: rnd() * 6, z: q.h });
+    }
+  }
+
   let story: StoryRun | null = null;
   let nest = nestSpot ? { x: nestSpot.x, y: nestSpot.y } : null;
   if (sd) {
@@ -218,8 +256,8 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   const skin = CATS.find((c) => c.id === skinId) ?? CATS[0];
   return {
     level, world, rank, t: 0, over: null,
-    cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin },
-    fish, friends, landmarks, kittens, nest, dogs, cars, story,
+    cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin, z: 0, vz: 0, grounded: true, idle: 0, meow: 0 },
+    fish, friends, landmarks, kittens, nest, dogs, cars, perches, story, free: false,
     score: 0, hits: 0,
     counts: { fish: 0, friend: 0, landmark: 0, kitten: 0 },
     need: { fish: level.fish, friend: level.friend, landmark: landmarks.length, kitten: level.kitten },
@@ -266,7 +304,7 @@ function gain(g: Game, x: number, y: number, pts: number, color = '#f4a63a') {
 function hurt(g: Game, why: string, fx: number, fy: number) {
   const c = g.cat;
   if (c.inv > 0 || g.over) return;
-  c.lives--;
+  if (!g.free) c.lives--;
   g.hits++;
   c.inv = 2;
   g.shake = 0.45;
@@ -302,7 +340,17 @@ export function update(g: Game, dt: number, input: Input) {
       wx = input.dx / l;
       wy = input.dy / l;
     } else [wx, wy] = screenToWorldDir(input.dx, input.dy);
-    move(w, c, wx * c.speed, wy * c.speed, dt, input.world ? 0.4 : 0.55);
+    const ox = c.x, oy = c.y;
+    move(w, c, wx * c.speed * (c.grounded ? 1 : 1.1), wy * c.speed * (c.grounded ? 1 : 1.1), dt, input.world ? 0.4 : 0.55);
+    // a perch taller than the cat's paws is a wall; slide along it if possible
+    if (perchAt(g.perches, c.x, c.y, c.z + 0.15, 0.25)) {
+      const nx = c.x, ny = c.y;
+      c.x = nx; c.y = oy;
+      if (perchAt(g.perches, c.x, c.y, c.z + 0.15, 0.25)) {
+        c.x = ox; c.y = ny;
+        if (perchAt(g.perches, c.x, c.y, c.z + 0.15, 0.25)) { c.x = ox; c.y = oy; }
+      }
+    }
     if (Math.abs(input.dx) > 0.12) c.face = input.dx > 0 ? 1 : -1;
     // turn smoothly toward the walking direction
     const want = Math.atan2(wy, wx);
@@ -312,10 +360,58 @@ export function update(g: Game, dt: number, input: Input) {
     c.phase += dt * c.speed * 1.7;
   }
 
+  // ---- jumping: up to about 1.2 m, landing on whatever top is under the paws
+  c.meow = Math.max(0, c.meow - dt);
+  if (input.jump && c.grounded) {
+    c.vz = 7.2;
+    c.grounded = false;
+    g.events.push('jump');
+  }
+  const floor = floorAt(g.perches, c.x, c.y, c.z);
+  if (!c.grounded) {
+    c.vz -= 22 * dt;
+    c.z += c.vz * dt;
+    if (c.z <= floor && c.vz <= 0) {
+      c.z = floor;
+      c.vz = 0;
+      c.grounded = true;
+      if (floor > 0.9 && !g.toast) toast(g, 'Yukarıdasın, köpekler yetişemez.', 1.6);
+    }
+  } else if (floor < c.z - 0.02) {
+    // walked off the edge
+    c.grounded = false;
+    c.vz = 0;
+  }
+  c.idle = c.moving || !c.grounded ? 0 : c.idle + dt;
+
+  // ---- meow: the neighbours come over, sleeping dogs may hear it
+  if (input.meow && c.meow <= 0) {
+    c.meow = 1.6;
+    c.idle = 0;
+    g.events.push('meow');
+    g.floaters.push({ x: c.x, y: c.y, text: 'Miyav!', t: 0, color: '#ffffff' });
+    for (const f of g.friends) if (!f.done && d2(f.x, f.y, c.x, c.y) < 9) f.prog = Math.max(f.prog, 0.6);
+    for (const d of g.dogs) {
+      if (d.st === 'sleep' && d2(d.x, d.y, c.x, c.y) < 7) {
+        d.st = 'chase';
+        d.chaseT = 0;
+        toast(g, 'Miyavlaman köpeği uyandırdı!');
+        g.events.push('bark');
+      }
+    }
+    for (const k of g.kittens) if (k.state === 'wait' && d2(k.x, k.y, c.x, c.y) < 8) { k.x += (c.x - k.x) * 0.5; k.y += (c.y - k.y) * 0.5; }
+  }
+
   // ---- fish
   for (const f of g.fish) {
-    if (!f.got && !f.hidden && d2(f.x, f.y, c.x, c.y) < 1.9) {
+    if (!f.got && !f.hidden && d2(f.x, f.y, c.x, c.y) < 1.9 && Math.abs((f.z ?? 0) - c.z) < 0.5) {
       f.got = true;
+      if (f.z) {
+        gain(g, f.x, f.y, POINTS.fish * 2);
+        toast(g, 'Yüksekteki balığı kaptın!', 1.8);
+        g.events.push('fish');
+        continue;
+      }
       if (f.story) {
         gain(g, f.x, f.y, POINTS.fish);
         g.events.push('fish');
@@ -394,7 +490,7 @@ export function update(g: Game, dt: number, input: Input) {
     dog.cool = Math.max(0, dog.cool - dt);
     const road = w.roads[dog.road];
     if (dog.st === 'sleep') {
-      if (d < 3 || (c.sprinting && d < 10)) {
+      if ((d < 3 && c.z < 0.5) || (c.sprinting && d < 10)) {
         dog.st = 'chase';
         dog.chaseT = 0;
         toast(g, 'Köpek uyandı, kaç!');
@@ -418,6 +514,7 @@ export function update(g: Game, dt: number, input: Input) {
       let tx: number, ty: number, sp: number;
       if (dog.st === 'chase') {
         dog.chaseT += dt;
+        if (c.z > 0.9) dog.chaseT += dt * 2; // barks below, soon gives up
         if (d > 24 || dog.chaseT > 9 || c.inv > 0) {
           dog.st = 'return';
           dog.cool = 4;
@@ -457,7 +554,7 @@ export function update(g: Game, dt: number, input: Input) {
       }
       if (Math.abs(gx - dog.x) > 0.05) dog.face = gx > dog.x ? 1 : -1;
       dog.phase += dt * sp * 1.4;
-      if (dog.st === 'chase' && d < 1.4) {
+      if (dog.st === 'chase' && d < 1.4 && c.z < 0.5) {
         hurt(g, 'Köpek yakaladı!', dog.x, dog.y);
         dog.st = 'return';
         dog.cool = 5;
@@ -480,7 +577,7 @@ export function update(g: Game, dt: number, input: Input) {
     // distance from the cat to the car's centre line
     const px = c.x - car.x, py = c.y - car.y;
     const along = Math.max(-2.1, Math.min(2.1, px * hx + py * hy));
-    if (d2(c.x, c.y, car.x + hx * along, car.y + hy * along) < 1.5) hurt(g, 'Dikkat, araba!', car.x, car.y);
+    if (c.z < 0.9 && d2(c.x, c.y, car.x + hx * along, car.y + hy * along) < 1.5) hurt(g, 'Dikkat, araba!', car.x, car.y);
   }
 
   for (const f of g.floaters) f.t += dt;
@@ -490,6 +587,7 @@ export function update(g: Game, dt: number, input: Input) {
     updateStory(g, dt);
     return;
   }
+  if (g.free) return;
   const done = (Object.keys(g.need) as MissionKey[]).every((k) => g.counts[k] >= g.need[k]);
   if (done && !g.over) {
     g.over = 'win';
@@ -510,8 +608,7 @@ function giveCard(g: Game, id: string) {
 
 function updateStory(g: Game, dt: number) {
   const st = g.story!;
-  if (st.done || g.over) return;
-  st.t += dt;
+  if (g.over) return;
   const c = g.cat;
   for (const s of st.side) {
     if (!s.found && d2(s.x, s.y, c.x, c.y) < 14) {
@@ -519,6 +616,8 @@ function updateStory(g: Game, dt: number) {
       giveCard(g, s.card);
     }
   }
+  if (st.done) return;
+  st.t += dt;
   if (st.queue.length) return;
   const step = st.def.steps[st.i];
   const tg = st.targets[st.i];
@@ -635,4 +734,29 @@ export function nextTarget(g: Game): { x: number; y: number; label: string } | n
     }
   }
   return best;
+}
+
+// After the chapter: keep the same run going so the cat can wander, find the postcards it missed and play.
+export function wander(g: Game) {
+  g.over = null;
+  g.free = true;
+  g.cat.lives = Math.max(1, g.cat.lives);
+  g.cat.inv = 2;
+  toast(g, `${g.level.name} artık senin. Keyfine bak!`, 3);
+  g.hud++;
+}
+
+function inPerch(p: Perch, x: number, y: number, m: number) {
+  const dx = x - p.x, dy = y - p.y;
+  return Math.abs(dx * p.ax + dy * p.ay) < p.hl + m && Math.abs(-dx * p.ay + dy * p.ax) < p.hw + m;
+}
+// a perch the cat would walk into: its top is higher than `z`
+function perchAt(list: Perch[], x: number, y: number, z: number, m: number) {
+  return list.some((p) => p.h > z && inPerch(p, x, y, m));
+}
+// the highest top under the cat that it is above of (it can land there)
+export function floorAt(list: Perch[], x: number, y: number, z: number) {
+  let f = 0;
+  for (const p of list) if (p.h <= z + 0.05 && p.h > f && inPerch(p, x, y, 0.12)) f = p.h;
+  return f;
 }
