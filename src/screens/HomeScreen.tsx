@@ -75,7 +75,9 @@ function CatChip({ id, locked, active, onPress }: { id: string; locked: boolean;
   );
 }
 
-export function HomeScreen({ progress, onPlay, onSkin }: { progress: Progress; onPlay: () => void; onSkin: (id: string) => void }) {
+export function HomeScreen({ progress, onPlay, onSkin, onNotebook }: {
+  progress: Progress; onPlay: () => void; onSkin: (id: string) => void; onNotebook: () => void;
+}) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const r = rankOf(progress.xp);
@@ -119,8 +121,9 @@ export function HomeScreen({ progress, onPlay, onSkin }: { progress: Progress; o
           ))}
         </ScrollView>
 
-        <View style={{ marginTop: 18 }}>
+        <View style={{ marginTop: 18, gap: 10 }}>
           <Btn label="Oyna" onPress={onPlay} />
+          <Btn ghost label={`İstanbul Defteri · ${progress.cards.length} kartpostal`} onPress={onNotebook} />
         </View>
         <Text style={s.attr}>Harita verisi © OpenStreetMap katkıda bulunanlar (ODbL)</Text>
       </View>

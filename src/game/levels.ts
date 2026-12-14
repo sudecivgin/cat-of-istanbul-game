@@ -42,7 +42,7 @@ export const LEVELS: LevelDef[] = [
       { match: 'Sveti Stefan', label: 'Demir Kilise' },
       { match: 'Fethiye Camii', label: 'Fethiye Camii' },
     ],
-    fish: 6, friend: 2, kitten: 0, dogs: 1, sleepers: 1, cars: 5, par: 240, seed: 11,
+    fish: 6, friend: 2, kitten: 0, dogs: 1, sleepers: 1, cars: 5, par: 600, seed: 11,
     walls: ['#e4572e', '#f3a712', '#2a9d8f', '#a8c256', '#d77a9a', '#5b8bd9', '#f2d16b', '#ef8354'],
     roofs: TERRACOTTA,
   },

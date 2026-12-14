@@ -7,6 +7,7 @@ import { miniMap } from '../game/minimap';
 import { Progress } from '../store';
 import { COLORS, FONTS } from '../ui/theme';
 import { Stars } from '../ui/kit';
+import { STORIES, cardsOf } from '../game/story';
 
 function Thumb({ level }: { level: LevelDef }) {
   const pic = useMemo(() => miniMap(level.id, level.load(), 96, 96), [level]);
@@ -18,7 +19,7 @@ function Thumb({ level }: { level: LevelDef }) {
 }
 
 const summary = (l: LevelDef) =>
-  [`${l.fish} balık`, `${l.friend} dost`, `${l.landmarks.length} keşif`, l.kitten ? `${l.kitten} yavru` : '']
+  STORIES[l.id] ? `"${STORIES[l.id].title}" · ${cardsOf(l.id).length} kartpostal` : [`${l.fish} balık`, `${l.friend} dost`, `${l.landmarks.length} keşif`, l.kitten ? `${l.kitten} yavru` : '']
     .filter(Boolean).join(' · ');
 
 export function DistrictsScreen({ progress, onBack, onPick }: { progress: Progress; onBack: () => void; onPick: (i: number) => void }) {

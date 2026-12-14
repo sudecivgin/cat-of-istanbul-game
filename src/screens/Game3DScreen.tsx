@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GLView, ExpoWebGLRenderingContext } from 'expo-gl';
 import * as THREE from 'three';
 import { LevelDef, MISSION_LABEL, MissionKey } from '../game/levels';
-import { Game, createGame, update, result, Input } from '../game/engine';
+import { Game, createGame, update, result, Input, askHint, hintOn, finishStory, StoryEvent } from '../game/engine';
+import { CARDS, cardsOf } from '../game/story';
 import { Stage } from '../three/stage';
 import { COLORS, FONTS, TEXT_SHADOW } from '../ui/theme';
 import { Btn, Modal, Stars } from '../ui/kit';
 
-type Phase = 'loading' | 'intro' | 'play' | 'pause' | 'win' | 'lose';
+type Phase = 'loading' | 'intro' | 'play' | 'story' | 'pause' | 'win' | 'lose';
 export type Outcome = ReturnType<typeof result> & { win: boolean };
 
 interface Hud {
@@ -17,6 +18,8 @@ interface Hud {
   counts: Record<MissionKey, number>; need: Record<MissionKey, number>; toast: string | null;
   landmarks: { label: string; found: boolean }[];
   compass: { angle: number; dist: number; label: string } | null;
+  goal: string | null; clue: string | null; hint: boolean;
+  cards: number; cardsTotal: number; event: StoryEvent | null; quiz: number;
 }
 
 const snap = (g: Game, st: Stage | null): Hud => ({
@@ -24,6 +27,13 @@ const snap = (g: Game, st: Stage | null): Hud => ({
   counts: { ...g.counts }, need: g.need, toast: g.toast?.text ?? null,
   landmarks: g.landmarks.map((l) => ({ label: l.label, found: l.found })),
   compass: st?.targetBearing() ?? null,
+  goal: g.story && !g.story.done ? g.story.def.steps[g.story.i].goal : null,
+  clue: g.story && !g.story.done ? g.story.def.steps[g.story.i].hint : null,
+  hint: hintOn(g),
+  cards: g.story?.cards.length ?? 0,
+  cardsTotal: cardsOf(g.level.id).length,
+  event: g.story?.queue[0] ?? null,
+  quiz: g.story?.quiz ?? 0,
 });
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -32,7 +42,7 @@ const SHORT: Record<MissionKey, string> = { fish: 'Balık', friend: 'Dost', land
 // The game in 3D: three.js draws into an expo-gl surface; the controls and panels are React Native views.
 export function Game3DScreen(props: {
   level: LevelDef; rank: number; skin: string; hasNext: boolean;
-  onFinish: (o: Outcome) => void; onExit: () => void; onNext: () => void;
+  onFinish: (o: Outcome) => void; onCard?: (id: string) => void; onExit: () => void; onNext: () => void;
 }) {
   const { level, rank, skin } = props;
   const { width, height } = useWindowDimensions();
@@ -114,6 +124,10 @@ export function Game3DScreen(props: {
         const stick = input.current;
         const [wx, wy] = st.stickToWorld(stick.dx, stick.dy);
         if (phaseRef.current === 'play') update(g, dt, { dx: wx, dy: wy, sprint: stick.sprint, world: true });
+        if (phaseRef.current === 'play' && g.story?.queue.length) {
+          setHud(snap(g, st));
+          go('story');
+        }
         st.update(dt, time, stick);
         r.render(st.scene, st.camera);
         ctx.endFrameEXP();
@@ -210,6 +224,14 @@ export function Game3DScreen(props: {
     }
   };
 
+  // the story overlay shows the first queued event; closing it moves to the next one
+  const nextEvent = () => {
+    const g = game.current;
+    if (!g?.story) return;
+    g.story.queue.shift();
+    setHud(snap(g, stage.current));
+    if (!g.story.queue.length) go('play');
+  };
   const keysOf = (h: Hud) => (Object.keys(h.need) as MissionKey[]).filter((k) => h.need[k] > 0);
 
   return (
@@ -255,12 +277,39 @@ export function Game3DScreen(props: {
               <Text style={s.score}>{hud.score}</Text>
               <Text style={[s.time, hud.t > level.par && { color: '#ffb199' }]}>{fmt(hud.t)}</Text>
             </View>
+            {hud.goal && (
+              <Pressable accessibilityLabel="İpucu" hitSlop={10} onPress={() => { if (game.current) askHint(game.current); }} style={[s.round, hud.hint && s.roundOn]}>
+                <Text style={[s.hintQ, hud.hint && { color: COLORS.ink }]}>?</Text>
+              </Pressable>
+            )}
             <Pressable accessibilityLabel="Kamera uzaklığı" hitSlop={10} onPress={() => setZoom((z) => (z === 1 ? 1.9 : z > 1 ? 0.7 : 1))} style={s.round}>
               <View style={[s.lens, { width: zoom > 1 ? 8 : zoom < 1 ? 16 : 12, height: zoom > 1 ? 8 : zoom < 1 ? 16 : 12 }]} />
             </Pressable>
           </View>
 
+          {hud.compass && phase === 'play' && (
+            <View pointerEvents="none" style={s.compass}>
+              <View style={s.goalRow}>
+                {hud.hint && (
+                  <View style={{ transform: [{ rotate: `${hud.compass.angle}rad` }] }}>
+                    <View style={s.chevron} />
+                  </View>
+                )}
+                <Text numberOfLines={1} style={s.compassLabel}>{hud.goal ?? hud.compass.label}</Text>
+              </View>
+              <Text numberOfLines={2} style={s.compassDist}>
+                {hud.hint || !hud.clue ? `${Math.round(hud.compass.dist)} m` : hud.clue}
+              </Text>
+            </View>
+          )}
+
           <View style={s.missions}>
+            {hud.cardsTotal > 0 && (
+              <View style={s.mRow}>
+                <View style={[s.tick, s.tickCard, hud.cards >= hud.cardsTotal && s.tickOn]} />
+                <Text style={s.mText}>Kartpostal <Text style={s.mCount}>{hud.cards}/{hud.cardsTotal}</Text></Text>
+              </View>
+            )}
             {keysOf(hud).map((k) => {
               const ok = hud.counts[k] >= hud.need[k];
               return (
@@ -273,16 +322,6 @@ export function Game3DScreen(props: {
               );
             })}
           </View>
-
-          {hud.compass && phase === 'play' && (
-            <View pointerEvents="none" style={[s.compass, { top: insets.top + 2 }]}>
-              <View style={{ transform: [{ rotate: `${hud.compass.angle}rad` }] }}>
-                <View style={s.chevron} />
-              </View>
-              <Text numberOfLines={1} style={s.compassLabel}>{hud.compass.label}</Text>
-              <Text style={s.compassDist}>{Math.round(hud.compass.dist)} m</Text>
-            </View>
-          )}
 
           {hud.toast && phase === 'play' && (
             <View pointerEvents="none" style={s.toast}>
@@ -314,8 +353,11 @@ export function Game3DScreen(props: {
 
       {phase === 'intro' && hud && (
         <Modal>
-          <Text style={s.kicker}>{level.name}</Text>
-          <Text style={s.mTitle}>{level.sub}</Text>
+          <Text style={s.kicker}>{level.name}{game.current?.story ? ' · Bölüm 1' : ''}</Text>
+          <Text style={s.mTitle}>{game.current?.story?.def.title ?? level.sub}</Text>
+          {game.current?.story ? (
+            <Text style={[s.mBody, { marginTop: 12, marginBottom: 16, lineHeight: 22 }]}>{game.current.story.def.premise}</Text>
+          ) : (
           <View style={s.list}>
             {keysOf(hud).map((k) => (
               <View key={k} style={s.listRow}>
@@ -324,11 +366,28 @@ export function Game3DScreen(props: {
               </View>
             ))}
           </View>
+          )}
           <Text style={s.hint}>
-            Solda sürükle: yürü. Sağda sürükle: etrafına bak. Koş tuşunu basılı tut: koş. Köpeklerden ve arabalardan uzak dur; yukarıdaki ok sıradaki yeri gösterir.
+            Solda sürükle: yürü. Sağda sürükle: etrafına bak. Koş tuşunu basılı tut: koş. Köpeklerden ve arabalardan uzak dur. Yolu bulamazsan yukarıdaki ? tuşuna bas.
           </Text>
           <Btn label="Başla" onPress={() => go('play')} />
         </Modal>
+      )}
+
+      {phase === 'story' && hud?.event?.kind === 'say' && (
+        <Dialog key={hud.event.lines[0].text} lines={hud.event.lines} bottom={insets.bottom} onDone={nextEvent} />
+      )}
+      {phase === 'story' && hud?.event?.kind === 'card' && (
+        <Postcard key={hud.event.id} id={hud.event.id} onShow={props.onCard} onDone={nextEvent} />
+      )}
+      {phase === 'story' && hud?.event?.kind === 'quiz' && (
+        <Quiz
+          questions={hud.event.questions}
+          onDone={(right) => {
+            if (game.current) finishStory(game.current, right);
+            nextEvent();
+          }}
+        />
       )}
 
       {phase === 'pause' && (
@@ -352,6 +411,7 @@ export function Game3DScreen(props: {
             <Line k="Görev puanı" v={outcome.base} />
             {phase === 'win' && <Line k="Süre bonusu" v={outcome.timeBonus} />}
             {phase === 'win' && <Line k="Hiç yakalanmadın" v={outcome.noHit} />}
+            {game.current?.story && <Line k="Bilgi yarışması" v={game.current.story.quiz * 100} />}
             <Line k="Toplam" v={outcome.total} big />
             <Line k="Tecrübe" v={phase === 'win' ? outcome.xp : Math.floor(outcome.xp / 2)} suffix=" XP" />
           </View>
@@ -363,6 +423,110 @@ export function Game3DScreen(props: {
         </Modal>
       )}
     </View>
+  );
+}
+
+function Dialog({ lines, bottom, onDone }: { lines: { who: string; text: string }[]; bottom: number; onDone: () => void }) {
+  const [i, setI] = useState(0);
+  const l = lines[i];
+  return (
+    <Pressable style={StyleSheet.absoluteFill} onPress={() => (i + 1 < lines.length ? setI(i + 1) : onDone())}>
+      <View style={[s.dialog, { bottom: bottom + 28 }]}>
+        {!!l.who && <Text style={s.kicker}>{l.who}</Text>}
+        <Text style={[s.dialogText, !l.who && s.narrator]}>{l.text}</Text>
+        <Text style={s.tap}>{i + 1 < lines.length ? `${i + 1}/${lines.length}  ·  devam için dokun` : 'devam için dokun'}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function Postcard({ id, onShow, onDone }: { id: string; onShow?: (id: string) => void; onDone: () => void }) {
+  const card = CARDS[id];
+  useEffect(() => {
+    onShow?.(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  if (!card) return null;
+  return (
+    <Modal>
+      <View style={s.pcTop}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.kicker}>Kartpostal · {card.district}</Text>
+          <Text style={s.mTitle}>{card.title}</Text>
+          <Text style={s.pcWhere}>{card.where}</Text>
+        </View>
+        <View style={s.stamp}>
+          <View style={s.stampIn}>
+            <Text style={s.stampTop}>İSTANBUL</Text>
+            <Text style={s.stampCat}>{card.district}</Text>
+          </View>
+        </View>
+      </View>
+      <View style={s.list}>
+        {card.facts.map((f, i) => (
+          <View key={i} style={s.factRow}>
+            <Text style={s.factN}>{i + 1}</Text>
+            <Text style={s.factText}>{f}</Text>
+          </View>
+        ))}
+      </View>
+      <Btn label="Deftere ekle" onPress={onDone} />
+    </Modal>
+  );
+}
+
+function Quiz({ questions, onDone }: { questions: { q: string; right: string; options?: string[] }[]; onDone: (right: number) => void }) {
+  const [i, setI] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [right, setRight] = useState(0);
+  if (!questions.length) {
+    return (
+      <Modal>
+        <Text style={s.mTitle}>Bölüm bitti</Text>
+        <View style={{ height: 16 }} />
+        <Btn label="Sonuçlar" onPress={() => onDone(0)} />
+      </Modal>
+    );
+  }
+  const q = questions[i];
+  const last = i + 1 >= questions.length;
+  return (
+    <Modal>
+      <Text style={s.kicker}>Bilgi yarışması · {i + 1}/{questions.length}</Text>
+      <Text style={[s.mTitle, { fontSize: 22, lineHeight: 28 }]}>{q.q}</Text>
+      <View style={{ gap: 8, marginTop: 16, marginBottom: 16 }}>
+        {(q.options ?? [q.right]).map((o) => {
+          const isRight = o === q.right;
+          const show = picked !== null;
+          return (
+            <Pressable
+              key={o}
+              disabled={show}
+              onPress={() => {
+                setPicked(o);
+                if (isRight) setRight((r) => r + 1);
+              }}
+              style={[s.option, show && isRight && s.optionRight, show && picked === o && !isRight && s.optionWrong]}
+            >
+              <Text style={s.optionText}>{o}</Text>
+              {show && isRight && <Text style={s.optionMark}>✓</Text>}
+            </Pressable>
+          );
+        })}
+      </View>
+      {picked !== null && (
+        <Btn
+          label={last ? 'Bitir' : 'Sonraki soru'}
+          onPress={() => {
+            if (last) onDone(right);
+            else {
+              setI(i + 1);
+              setPicked(null);
+            }
+          }}
+        />
+      )}
+    </Modal>
   );
 }
 
@@ -391,6 +555,33 @@ const s = StyleSheet.create({
   pauseBar: { width: 2, height: 11, borderRadius: 1, backgroundColor: WHITE },
   lens: { borderRadius: 8, borderWidth: 1.5, borderColor: WHITE },
   hearts: { flexDirection: 'row', gap: 3 },
+  roundOn: { backgroundColor: 'rgba(255,255,255,0.9)' },
+  hintQ: { color: WHITE, fontFamily: FONTS.bold, fontSize: 14 },
+  tickCard: { borderRadius: 1 },
+  dialog: {
+    position: 'absolute', left: 16, right: 16, backgroundColor: 'rgba(247,241,230,0.97)', borderRadius: 16, padding: 18,
+    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 6,
+  },
+  dialogText: { color: COLORS.ink, fontFamily: FONTS.display, fontSize: 19, lineHeight: 26, marginTop: 4 },
+  narrator: { fontFamily: FONTS.body, fontStyle: 'italic', fontSize: 16, lineHeight: 23, color: COLORS.inkSoft },
+  tap: { color: COLORS.inkSoft, fontFamily: FONTS.body, fontSize: 11, marginTop: 10, textAlign: 'right', opacity: 0.8 },
+  pcTop: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
+  pcWhere: { color: COLORS.inkSoft, fontFamily: FONTS.body, fontSize: 13, marginTop: 2 },
+  stamp: { width: 58, height: 70, padding: 3, borderWidth: 1, borderStyle: 'dashed', borderColor: '#b3473a', transform: [{ rotate: '4deg' }] },
+  stampIn: { flex: 1, backgroundColor: '#e9d2b4', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  stampTop: { color: '#b3473a', fontFamily: FONTS.bold, fontSize: 7, letterSpacing: 1 },
+  stampCat: { color: "#7a3a2e", fontFamily: FONTS.display, fontSize: 11 },
+  factRow: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: HAIR, borderColor: COLORS.hair },
+  factN: { color: '#b3473a', fontFamily: FONTS.display, fontSize: 15, width: 12 },
+  factText: { color: COLORS.ink, fontFamily: FONTS.body, fontSize: 14, lineHeight: 20, flex: 1 },
+  option: {
+    minHeight: 46, borderRadius: 12, borderWidth: HAIR, borderColor: 'rgba(42,33,27,0.3)', paddingHorizontal: 16,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  },
+  optionRight: { backgroundColor: '#dcebd0', borderColor: '#7aa86a' },
+  optionWrong: { backgroundColor: '#f1d6cf', borderColor: '#c4705e' },
+  optionText: { color: COLORS.ink, fontFamily: FONTS.medium, fontSize: 15 },
+  optionMark: { color: '#3f7a32', fontFamily: FONTS.bold, fontSize: 15 },
   heart: { color: '#ff8fae', fontSize: 15, lineHeight: 18, ...TEXT_SHADOW },
   heartOff: { color: 'rgba(255,255,255,0.75)' },
   scoreBox: { alignItems: 'flex-end' },
@@ -403,12 +594,13 @@ const s = StyleSheet.create({
   mText: { color: WHITE, fontFamily: FONTS.medium, fontSize: 12.5, ...TEXT_SHADOW },
   mCount: { color: 'rgba(255,255,255,0.72)', fontFamily: FONTS.body, fontVariant: ['tabular-nums'] },
   mDone: { opacity: 0.6, textDecorationLine: 'line-through' },
-  compass: { position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: 120 },
+  compass: { alignSelf: 'center', alignItems: 'center', maxWidth: 300, marginTop: -2 },
+  goalRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chevron: {
-    width: 13, height: 13, borderLeftWidth: 2, borderTopWidth: 2, borderColor: WHITE, transform: [{ rotate: '45deg' }], marginTop: 6,
+    width: 9, height: 9, borderLeftWidth: 2, borderTopWidth: 2, borderColor: WHITE, transform: [{ rotate: '45deg' }], marginTop: 4,
   },
-  compassLabel: { color: WHITE, fontFamily: FONTS.medium, fontSize: 12, marginTop: 2, ...TEXT_SHADOW },
-  compassDist: { color: 'rgba(255,255,255,0.75)', fontFamily: FONTS.body, fontSize: 10.5, letterSpacing: 0.4, ...TEXT_SHADOW },
+  compassLabel: { color: WHITE, fontFamily: FONTS.bold, fontSize: 14, textAlign: 'center', ...TEXT_SHADOW },
+  compassDist: { color: 'rgba(255,255,255,0.82)', fontFamily: FONTS.body, fontSize: 11, letterSpacing: 0.2, textAlign: 'center', ...TEXT_SHADOW },
   toast: {
     alignSelf: 'center', backgroundColor: 'rgba(247,241,230,0.94)', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14,
     maxWidth: 300, marginTop: 4,

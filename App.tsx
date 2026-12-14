@@ -9,11 +9,12 @@ import { LEVELS, rankOf } from './src/game/levels';
 import { Progress, EMPTY, loadProgress, saveProgress } from './src/store';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { DistrictsScreen } from './src/screens/DistrictsScreen';
+import { NotebookScreen } from './src/screens/NotebookScreen';
 import type { Outcome } from './src/screens/GameScreen';
 import { Game3DScreen } from './src/screens/Game3DScreen';
 import { COLORS } from './src/ui/theme';
 
-type Screen = { name: 'home' } | { name: 'districts' } | { name: 'game'; level: number };
+type Screen = { name: 'home' } | { name: 'districts' } | { name: 'notebook' } | { name: 'game'; level: number };
 
 export default function App() {
   const [fonts] = useFonts({ Fraunces_600SemiBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
@@ -37,12 +38,27 @@ export default function App() {
     );
   }
 
+  // postcards are saved the moment they are found
+  const addCard = (id: string) => {
+    setProgress((p) => {
+      if (!p || p.cards.includes(id)) return p;
+      const n = { ...p, cards: [...p.cards, id] };
+      saveProgress(n);
+      return n;
+    });
+  };
+
   const finish = (levelId: string) => (o: Outcome) => {
-    const prev = progress.done[levelId];
-    const done = o.win
-      ? { ...progress.done, [levelId]: { stars: Math.max(prev?.stars ?? 0, o.stars), best: Math.max(prev?.best ?? 0, o.total) } }
-      : progress.done;
-    update({ ...progress, xp: progress.xp + (o.win ? o.xp : Math.floor(o.xp / 2)), done });
+    setProgress((p) => {
+      if (!p) return p;
+      const prev = p.done[levelId];
+      const done = o.win
+        ? { ...p.done, [levelId]: { stars: Math.max(prev?.stars ?? 0, o.stars), best: Math.max(prev?.best ?? 0, o.total) } }
+        : p.done;
+      const n = { ...p, xp: p.xp + (o.win ? o.xp : Math.floor(o.xp / 2)), done };
+      saveProgress(n);
+      return n;
+    });
   };
 
   return (
@@ -52,9 +68,11 @@ export default function App() {
         <HomeScreen
           progress={progress}
           onPlay={() => setScreen({ name: 'districts' })}
+          onNotebook={() => setScreen({ name: 'notebook' })}
           onSkin={(skin) => update({ ...progress, skin })}
         />
       )}
+      {screen.name === 'notebook' && <NotebookScreen progress={progress} onBack={() => setScreen({ name: 'home' })} />}
       {screen.name === 'districts' && (
         <DistrictsScreen progress={progress} onBack={() => setScreen({ name: 'home' })} onPick={(level) => setScreen({ name: 'game', level })} />
       )}
@@ -66,6 +84,7 @@ export default function App() {
           skin={progress.skin}
           hasNext={screen.level + 1 < LEVELS.length}
           onFinish={finish(LEVELS[screen.level].id)}
+          onCard={addCard}
           onExit={() => setScreen({ name: 'districts' })}
           onNext={() => setScreen({ name: 'game', level: screen.level + 1 })}
         />

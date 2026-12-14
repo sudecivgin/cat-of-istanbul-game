@@ -1,5 +1,6 @@
 import { LevelDef, MissionKey, POINTS, CATS, CatSkin } from './levels';
 import { mulberry, screenToWorldDir } from './iso';
+import { STORIES, StoryDef, Line, Question, QUESTIONS } from './story';
 import {
   World, Spot, buildWorld, free, pointAt, findPlace, nearestSpot, findPath, latLonToWorld, reachable,
 } from './world';
@@ -20,16 +21,33 @@ export interface Cat {
   x: number; y: number; face: 1 | -1; heading: number; phase: number; moving: boolean; inv: number;
   lives: number; maxLives: number; stamina: number; sprinting: boolean; speed: number; skin: CatSkin;
 }
-export interface Fish { x: number; y: number; got: boolean; bob: number }
+export interface Fish { x: number; y: number; got: boolean; bob: number; story?: boolean; hidden?: boolean }
 export interface Friend { x: number; y: number; type: FriendType; prog: number; done: boolean; face: 1 | -1 }
 export interface Landmark { label: string; x: number; y: number; tx: number; ty: number; found: boolean }
-export interface Kitten { x: number; y: number; state: 'wait' | 'follow' | 'home'; skin: CatSkin; phase: number; face: 1 | -1 }
+export interface Kitten { x: number; y: number; state: 'hidden' | 'wait' | 'follow' | 'home'; skin: CatSkin; phase: number; face: 1 | -1; story?: boolean }
 export interface Dog {
   x: number; y: number; road: number; s: number; dir: number; st: 'patrol' | 'sleep' | 'chase' | 'return';
   path: number[] | null; repath: number; chaseT: number; cool: number; face: 1 | -1; phase: number; stuck: number;
 }
 export interface Car { road: number; s: number; dir: number; speed: number; color: string; x: number; y: number; hx: number; hy: number }
 export interface Floater { x: number; y: number; text: string; t: number; color: string }
+
+export interface StoryNpc { name: string; type: FriendType; x: number; y: number }
+export type StoryEvent = { kind: 'say'; lines: Line[] } | { kind: 'card'; id: string } | { kind: 'quiz'; questions: Question[] };
+export interface StoryRun {
+  def: StoryDef;
+  i: number; // current step
+  t: number; // seconds spent on it
+  done: boolean;
+  targets: { x: number; y: number }[]; // one per step
+  npcs: StoryNpc[];
+  ribbon: { x: number; y: number; got: boolean } | null;
+  side: { x: number; y: number; card: string; found: boolean }[];
+  cards: string[]; // postcards found this run
+  queue: StoryEvent[]; // things the screen has to show, in order; the game waits meanwhile
+  hintUntil: number;
+  quiz: number; // right answers
+}
 
 export interface Game {
   level: LevelDef; world: World; rank: number;
@@ -38,6 +56,7 @@ export interface Game {
   nest: { x: number; y: number } | null; dogs: Dog[]; cars: Car[];
   score: number; hits: number; counts: Record<MissionKey, number>; need: Record<MissionKey, number>;
   floaters: Floater[]; toast: { text: string; t: number } | null; shake: number; hud: number; events: string[];
+  story: StoryRun | null;
 }
 
 const worlds = new Map<string, World>();
@@ -60,8 +79,24 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   const reach = reachable(world, start.x, start.y);
   const canReach = (s: Spot) => reach[Math.floor(s.y) * world.gw + Math.floor(s.x)] === 1;
 
+  const sd = STORIES[level.id];
+  const placeSpot = (name: string) => {
+    if (name === 'start') return start;
+    const at = findPlace(world, name);
+    return at ? nearestSpot(world, at[0], at[1], canReach) : null;
+  };
+  // reachable street spots between lo and hi metres from a point, in random order
+  const around = (x: number, y: number, lo: number, hi: number) => {
+    const out = world.spots.filter((s) => canReach(s) && d2(s.x, s.y, x, y) > lo && d2(s.x, s.y, x, y) < hi);
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+
   const landmarks: Landmark[] = [];
-  for (const l of level.landmarks) {
+  for (const l of sd ? [] : level.landmarks) {
     const at = l.lat != null && l.lon != null ? latLonToWorld(world, l.lat, l.lon) : findPlace(world, l.match ?? l.label);
     if (!at) continue; // the place is not in the map data: leave it out rather than guess
     const sp = nearestSpot(world, at[0], at[1], canReach);
@@ -69,7 +104,8 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   }
 
   // Items go along the streets around the start and the places to discover.
-  const centres = [[start.x, start.y], ...landmarks.map((l) => [l.tx, l.ty])];
+  const storyPlaces = sd ? sd.steps.map((st) => placeSpot(st.place) ?? start) : [];
+  const centres = [[start.x, start.y], ...landmarks.map((l) => [l.tx, l.ty]), ...storyPlaces.map((p) => [p.x, p.y])];
   const pool = world.spots.filter((s) => canReach(s) &&
     d2(s.x, s.y, start.x, start.y) > 14 && centres.some(([cx, cy]) => d2(s.x, s.y, cx, cy) < 150));
   for (let i = pool.length - 1; i > 0; i--) {
@@ -124,12 +160,65 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     })
     : [];
 
+  let story: StoryRun | null = null;
+  let nest = nestSpot ? { x: nestSpot.x, y: nestSpot.y } : null;
+  if (sd) {
+    const npcs: StoryNpc[] = [];
+    const targets: { x: number; y: number }[] = [];
+    let ribbon: StoryRun['ribbon'] = null;
+    sd.steps.forEach((st, i) => {
+      const p = storyPlaces[i];
+      let t = { x: p.x, y: p.y };
+      if (st.npc) {
+        let n = npcs.find((q) => q.name === st.npc!.name);
+        if (!n) {
+          const s = (st.place === 'start' ? around(p.x, p.y, 4, 16)[0] : around(p.x, p.y, 0, 6)[0]) ?? p;
+          n = { ...st.npc, x: s.x, y: s.y };
+          npcs.push(n);
+        }
+        t = { x: n.x, y: n.y };
+        if (st.kind === 'deliver') nest = { x: n.x + 2.4, y: n.y + 0.6 };
+      } else if (st.kind === 'pickup') {
+        const s = around(p.x, p.y, 2, 10)[0] ?? p;
+        ribbon = { x: s.x, y: s.y, got: false };
+        t = { x: s.x, y: s.y };
+      } else if (st.kind === 'collect') {
+        const spots = around(p.x, p.y, 8, 40);
+        const chosen: Spot[] = [];
+        for (const s of spots) {
+          if (chosen.length >= (st.count ?? 3)) break;
+          if (chosen.every((q) => d2(q.x, q.y, s.x, s.y) > 7)) chosen.push(s);
+        }
+        for (const s of chosen) fish.push({ x: s.x, y: s.y, got: false, bob: rnd() * 6, story: true, hidden: true });
+      } else if (st.kind === 'kitten') {
+        const s = around(p.x, p.y, 18, 45)[0] ?? p;
+        kittens.push({ x: s.x, y: s.y, state: 'hidden', skin: CATS[0], phase: 0, face: 1, story: true });
+        t = { x: s.x, y: s.y };
+      }
+      if (st.dog) {
+        const s = around(p.x, p.y, 6, 12)[0];
+        if (s) {
+          dogs.push({
+            x: s.x, y: s.y, road: s.road, s: s.s, dir: 1, st: 'sleep',
+            path: null, repath: 0, chaseT: 0, cool: 0, face: 1, phase: 0, stuck: 0,
+          });
+        }
+      }
+      targets.push(t);
+    });
+    const side = sd.side.flatMap((x) => {
+      const s = placeSpot(x.place);
+      return s ? [{ x: s.x, y: s.y, card: x.card, found: false }] : [];
+    });
+    story = { def: sd, i: 0, t: 0, done: false, targets, npcs, ribbon, side, cards: [], queue: [], hintUntil: 0, quiz: 0 };
+  }
+
   const maxLives = 3 + (rank >= 3 ? 1 : 0);
   const skin = CATS.find((c) => c.id === skinId) ?? CATS[0];
   return {
     level, world, rank, t: 0, over: null,
     cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin },
-    fish, friends, landmarks, kittens, nest: nestSpot ? { x: nestSpot.x, y: nestSpot.y } : null, dogs, cars,
+    fish, friends, landmarks, kittens, nest, dogs, cars, story,
     score: 0, hits: 0,
     counts: { fish: 0, friend: 0, landmark: 0, kitten: 0 },
     need: { fish: level.fish, friend: level.friend, landmark: landmarks.length, kitten: level.kitten },
@@ -224,8 +313,13 @@ export function update(g: Game, dt: number, input: Input) {
 
   // ---- fish
   for (const f of g.fish) {
-    if (!f.got && d2(f.x, f.y, c.x, c.y) < 1.9) {
+    if (!f.got && !f.hidden && d2(f.x, f.y, c.x, c.y) < 1.9) {
       f.got = true;
+      if (f.story) {
+        gain(g, f.x, f.y, POINTS.fish);
+        g.events.push('fish');
+        continue;
+      }
       g.counts.fish++;
       gain(g, f.x, f.y, POINTS.fish);
       g.events.push('fish');
@@ -268,7 +362,7 @@ export function update(g: Game, dt: number, input: Input) {
       k.phase += dt;
       if (d2(k.x, k.y, c.x, c.y) < 2.2) {
         k.state = 'follow';
-        toast(g, 'Yavru peşine takıldı, onu yuvaya götür!');
+        if (!k.story) toast(g, 'Yavru peşine takıldı, onu yuvaya götür!');
         g.events.push('meow');
       }
     } else if (k.state === 'follow') {
@@ -287,7 +381,7 @@ export function update(g: Game, dt: number, input: Input) {
         k.x = g.nest.x - 0.8 + n * 0.8;
         k.y = g.nest.y + 0.3;
         gain(g, g.nest.x, g.nest.y, POINTS.kitten, '#ffd36e');
-        toast(g, 'Yavru yuvasına kavuştu!');
+        if (!k.story) toast(g, 'Yavru yuvasına kavuştu!');
         g.events.push('meow');
       }
     }
@@ -391,12 +485,115 @@ export function update(g: Game, dt: number, input: Input) {
   for (const f of g.floaters) f.t += dt;
   g.floaters = g.floaters.filter((f) => f.t < 1.2);
 
+  if (g.story) {
+    updateStory(g, dt);
+    return;
+  }
   const done = (Object.keys(g.need) as MissionKey[]).every((k) => g.counts[k] >= g.need[k]);
   if (done && !g.over) {
     g.over = 'win';
     g.events.push('win');
     g.hud++;
   }
+}
+
+// ---- story chapters
+
+function giveCard(g: Game, id: string) {
+  const st = g.story!;
+  if (st.cards.includes(id)) return;
+  st.cards.push(id);
+  st.queue.push({ kind: 'card', id });
+  gain(g, g.cat.x, g.cat.y, 50, '#7fd1ff');
+}
+
+function updateStory(g: Game, dt: number) {
+  const st = g.story!;
+  if (st.done || g.over) return;
+  st.t += dt;
+  const c = g.cat;
+  for (const s of st.side) {
+    if (!s.found && d2(s.x, s.y, c.x, c.y) < 14) {
+      s.found = true;
+      giveCard(g, s.card);
+    }
+  }
+  if (st.queue.length) return;
+  const step = st.def.steps[st.i];
+  const tg = st.targets[st.i];
+  const kitten = g.kittens.find((k) => k.story);
+  let ok = false;
+  switch (step.kind) {
+    case 'talk':
+      ok = d2(tg.x, tg.y, c.x, c.y) < 3.2;
+      break;
+    case 'goto':
+      ok = d2(tg.x, tg.y, c.x, c.y) < 9;
+      break;
+    case 'pickup':
+      if (st.ribbon && d2(st.ribbon.x, st.ribbon.y, c.x, c.y) < 1.9) {
+        st.ribbon.got = true;
+        ok = true;
+      }
+      break;
+    case 'collect':
+      ok = g.fish.filter((f) => f.story).every((f) => f.got);
+      break;
+    case 'kitten':
+      ok = kitten?.state === 'follow';
+      break;
+    case 'deliver':
+      ok = kitten?.state === 'home';
+      break;
+  }
+  if (!ok) return;
+  gain(g, c.x, c.y, step.points ?? 100);
+  if (step.dog) {
+    const asleep = g.dogs.some((d) => d.st === 'sleep' && d2(d.x, d.y, c.x, c.y) < 25);
+    if (asleep) {
+      gain(g, c.x, c.y, 150, '#bfe8b0');
+      toast(g, 'Sessiz pati: köpeği uyandırmadın!', 2.4);
+    }
+  }
+  if (step.say) st.queue.push({ kind: 'say', lines: step.say });
+  if (step.card) giveCard(g, step.card);
+  st.i++;
+  st.t = 0;
+  st.hintUntil = 0;
+  g.hud++;
+  const next = st.def.steps[st.i];
+  if (!next) {
+    st.done = true;
+    const qs = st.def.quiz.filter((id) => st.cards.includes(id) && QUESTIONS[id]).slice(0, 3).map((id) => {
+      const q = QUESTIONS[id];
+      const opts = [q.right, ...q.wrong].sort(() => Math.random() - 0.5);
+      return { ...q, options: opts };
+    });
+    st.queue.push({ kind: 'quiz', questions: qs });
+    return;
+  }
+  if (next.kind === 'collect') for (const f of g.fish) if (f.story) f.hidden = false;
+  if (next.kind === 'kitten' && kitten) kitten.state = 'wait';
+}
+
+// The screen calls this once the quiz is over: the chapter is won.
+export function finishStory(g: Game, right: number) {
+  if (!g.story) return;
+  g.story.quiz = right;
+  g.score += right * 100;
+  g.over = 'win';
+  g.events.push('win');
+  g.hud++;
+}
+
+export function askHint(g: Game) {
+  if (g.story) g.story.hintUntil = g.t + 15;
+}
+
+// The way to the current step is shown when asked for, or after a while without progress.
+export function hintOn(g: Game) {
+  const st = g.story;
+  return !st || st.hintUntil > g.t || st.t > 45;
 }
 
 export function result(g: Game) {
@@ -410,6 +607,17 @@ export function result(g: Game) {
 // The nearest thing still to do, for the arrow at the edge of the screen.
 export function nextTarget(g: Game): { x: number; y: number; label: string } | null {
   const c = g.cat;
+  const st = g.story;
+  if (st) {
+    if (st.done) return null;
+    const step = st.def.steps[st.i];
+    if (step.kind === 'collect') {
+      const left = g.fish.filter((f) => f.story && !f.got);
+      left.sort((a, b) => d2(a.x, a.y, c.x, c.y) - d2(b.x, b.y, c.x, c.y));
+      if (left[0]) return { x: left[0].x, y: left[0].y, label: step.goal };
+    }
+    return { ...st.targets[st.i], label: step.goal };
+  }
   if (g.nest && g.kittens.some((k) => k.state === 'follow')) return { x: g.nest.x, y: g.nest.y, label: 'Yuva' };
   const list: { x: number; y: number; label: string }[] = [
     ...g.fish.filter((f) => !f.got).map((f) => ({ x: f.x, y: f.y, label: 'Balık' })),

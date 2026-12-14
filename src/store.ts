@@ -4,10 +4,11 @@ export interface Progress {
   xp: number;
   skin: string;
   done: Record<string, { stars: number; best: number }>;
+  cards: string[]; // postcards collected for the notebook
 }
 
 const KEY = 'cat-of-istanbul/progress/v1';
-export const EMPTY: Progress = { xp: 0, skin: 'sarman', done: {} };
+export const EMPTY: Progress = { xp: 0, skin: 'sarman', done: {}, cards: [] };
 
 export async function loadProgress(): Promise<Progress> {
   try {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
-import { Game, nextTarget, getWorld } from '../game/engine';
+import { Game, nextTarget, getWorld, hintOn } from '../game/engine';
 import { blocked } from '../game/world';
 import { mulberry } from '../game/iso';
 import { buildCity, City } from './city';
@@ -84,6 +84,8 @@ export class Stage {
   private friends: { root: THREE.Group; marker: THREE.Object3D; h: number }[] = [];
   private fish: ReturnType<typeof P.makeFish>[] = [];
   private cars: THREE.Group[] = [];
+  private npcs: { root: THREE.Group; marker: THREE.Object3D; h: number }[] = [];
+  private ribbon: THREE.Group | null = null;
   private nest: THREE.Group | null = null;
   private beacon = P.makeBeacon();
   private ferries: { g: THREE.Group; ax: number; az: number; bx: number; bz: number; t: number; speed: number }[] = [];
@@ -143,6 +145,18 @@ export class Stage {
       return o;
     });
     this.cars = g.cars.map((c) => add(P.makeCar(c.color)) as THREE.Group);
+    this.npcs = (g.story?.npcs ?? []).map((n) => {
+      const p = P.makePerson(n.type);
+      add(p.root);
+      p.root.position.set(n.x, GROUND, n.y);
+      (p.marker as THREE.Mesh).material = P.lambert('#ffd36e', '#8a5a10');
+      return { ...p, h: Math.random() * 6 };
+    });
+    this.ribbon = null;
+    if (g.story?.ribbon) {
+      this.ribbon = add(P.makeRibbon()) as THREE.Group;
+      this.ribbon.position.set(g.story.ribbon.x, GROUND, g.story.ribbon.y);
+    }
     this.nest = g.nest ? (add(P.makeNest()) as THREE.Group) : null;
     if (this.nest && g.nest) this.nest.position.set(g.nest.x, GROUND, g.nest.y);
     add(this.beacon);
@@ -226,6 +240,7 @@ export class Stage {
       if (moving) o.h = Math.atan2(my, mx);
       o.px = k.x;
       o.py = k.y;
+      o.a.root.visible = k.state !== 'hidden';
       o.a.root.position.set(k.x, GROUND + (k.state === 'wait' ? Math.abs(Math.sin(t * 3 + i)) * 0.15 : 0), k.y);
       o.a.root.rotation.y = -o.h;
       P.animate(o.a, k.phase * 1.4, moving ? 1 : 0, t + i * 2);
@@ -249,7 +264,7 @@ export class Stage {
 
     g.fish.forEach((f, i) => {
       const o = this.fish[i];
-      o.root.visible = !f.got;
+      o.root.visible = !f.got && !f.hidden;
       o.fish.position.y = 0.6 + Math.sin(t * 2.5 + f.bob) * 0.12;
       o.fish.rotation.y = t * 1.6 + f.bob;
       o.ring.scale.setScalar(1 + Math.sin(t * 3 + f.bob) * 0.08);
@@ -261,8 +276,30 @@ export class Stage {
       o.rotation.y = -Math.atan2(car.hy, car.hx);
     });
 
+    // people in the story turn toward the cat; the one you need now wears a gold marker
+    const st = g.story;
+    const step = st && !st.done ? st.def.steps[st.i] : null;
+    st?.npcs.forEach((n, i) => {
+      const o = this.npcs[i];
+      if (Math.hypot(c.x - n.x, c.y - n.y) < 14) {
+        let dh = Math.atan2(c.y - n.y, c.x - n.x) - o.h;
+        dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+        o.h += dh * Math.min(1, dt * 3);
+      }
+      o.root.rotation.y = -o.h;
+      o.marker.visible = !!step && (step.kind === 'talk' || step.kind === 'deliver') && step.npc?.name === n.name;
+      o.marker.position.y = 2.15 + Math.sin(t * 3 + i) * 0.08;
+      o.marker.rotation.y = t * 2;
+    });
+    if (this.ribbon && st?.ribbon) {
+      this.ribbon.visible = !st.ribbon.got;
+      this.ribbon.children[0].rotation.y = t * 1.5;
+      this.ribbon.children[0].position.y = 0.45 + Math.sin(t * 2.5) * 0.08;
+    }
+
+    if (this.nest) this.nest.children[2].visible = !g.story || g.kittens.some((k) => k.state === 'follow');
     const tg = nextTarget(g);
-    this.beacon.visible = !!tg && !g.over;
+    this.beacon.visible = !!tg && !g.over && hintOn(g);
     if (tg) this.beacon.position.set(tg.x, 0, tg.y);
 
     for (const f of this.ferries) {

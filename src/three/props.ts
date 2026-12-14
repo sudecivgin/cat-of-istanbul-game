@@ -290,3 +290,19 @@ export function makeBeacon() {
   g.add(m);
   return g;
 }
+
+// Fındık's red ribbon, lying in front of a door
+export function makeRibbon() {
+  const root = new THREE.Group();
+  const bow = new THREE.Group();
+  root.add(bow);
+  for (const sgn of [1, -1]) part(TORUS, '#d62e3a', 0.12 * sgn, 0, 0, 0.1, 0.07, 0.05, bow, 0, 0, sgn * 0.4);
+  part(SPHERE, '#b8202c', 0, 0, 0, 0.05, 0.05, 0.05, bow);
+  for (const sgn of [1, -1]) part(BOX, '#d62e3a', 0.06 * sgn, -0.13, 0, 0.05, 0.2, 0.02, bow, 0, 0, sgn * 0.3);
+  bow.scale.setScalar(1.6);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 24).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffb3b8', transparent: true, opacity: 0.75, depthWrite: false }));
+  ring.position.y = 0.04;
+  root.add(ring);
+  return root;
+}
