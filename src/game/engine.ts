@@ -1,0 +1,418 @@
+import { LevelDef, MissionKey, POINTS, CATS, CatSkin } from './levels';
+import { mulberry, screenToWorldDir } from './iso';
+import {
+  World, Spot, buildWorld, free, pointAt, findPlace, nearestSpot, findPath, latLonToWorld, reachable,
+} from './world';
+
+export interface Input { dx: number; dy: number; sprint: boolean }
+
+export type FriendType = 'teyze' | 'simitci' | 'balikci' | 'amca' | 'cocuk';
+const LINES: Record<FriendType, string[]> = {
+  teyze: ['Pisi pisi, gel kuzum!', 'Aman ne tatlı şey bu!'],
+  simitci: ['Al bakalım, simit kırıntısı!', 'Taze simit kokusu geldi mi?'],
+  balikci: ['Bugün hamsi bol, ye ye!', 'Sana da bir istavrit!'],
+  amca: ['Bizim mahallenin kedisi bu!', 'Gel bakalım aslan parçası.'],
+  cocuk: ['Anne bak, kedi!', 'Pati ver, pati!'],
+};
+
+export interface Cat {
+  x: number; y: number; face: 1 | -1; phase: number; moving: boolean; inv: number;
+  lives: number; maxLives: number; stamina: number; sprinting: boolean; speed: number; skin: CatSkin;
+}
+export interface Fish { x: number; y: number; got: boolean; bob: number }
+export interface Friend { x: number; y: number; type: FriendType; prog: number; done: boolean; face: 1 | -1 }
+export interface Landmark { label: string; x: number; y: number; tx: number; ty: number; found: boolean }
+export interface Kitten { x: number; y: number; state: 'wait' | 'follow' | 'home'; skin: CatSkin; phase: number; face: 1 | -1 }
+export interface Dog {
+  x: number; y: number; road: number; s: number; dir: number; st: 'patrol' | 'sleep' | 'chase' | 'return';
+  path: number[] | null; repath: number; chaseT: number; cool: number; face: 1 | -1; phase: number; stuck: number;
+}
+export interface Car { road: number; s: number; dir: number; speed: number; color: string; x: number; y: number; hx: number; hy: number }
+export interface Floater { x: number; y: number; text: string; t: number; color: string }
+
+export interface Game {
+  level: LevelDef; world: World; rank: number;
+  t: number; over: null | 'win' | 'lose';
+  cat: Cat; fish: Fish[]; friends: Friend[]; landmarks: Landmark[]; kittens: Kitten[];
+  nest: { x: number; y: number } | null; dogs: Dog[]; cars: Car[];
+  score: number; hits: number; counts: Record<MissionKey, number>; need: Record<MissionKey, number>;
+  floaters: Floater[]; toast: { text: string; t: number } | null; shake: number; hud: number; events: string[];
+}
+
+const worlds = new Map<string, World>();
+export function getWorld(level: LevelDef) {
+  let w = worlds.get(level.id);
+  if (!w) {
+    w = buildWorld(level.load());
+    worlds.set(level.id, w);
+  }
+  return w;
+}
+
+const d2 = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
+
+export function createGame(level: LevelDef, rank: number, skinId: string): Game {
+  const world = getWorld(level);
+  const rnd = mulberry(level.seed * 977 + Math.floor(Math.random() * 1000));
+  const startAt = findPlace(world, level.start) ?? [world.w / 2, world.h / 2];
+  const start = nearestSpot(world, startAt[0], startAt[1]);
+  const reach = reachable(world, start.x, start.y);
+  const canReach = (s: Spot) => reach[Math.floor(s.y) * world.gw + Math.floor(s.x)] === 1;
+
+  const landmarks: Landmark[] = [];
+  for (const l of level.landmarks) {
+    const at = l.lat != null && l.lon != null ? latLonToWorld(world, l.lat, l.lon) : findPlace(world, l.match ?? l.label);
+    if (!at) continue; // the place is not in the map data: leave it out rather than guess
+    const sp = nearestSpot(world, at[0], at[1], canReach);
+    landmarks.push({ label: l.label, x: at[0], y: at[1], tx: sp.x, ty: sp.y, found: false });
+  }
+
+  // Items go along the streets around the start and the places to discover.
+  const centres = [[start.x, start.y], ...landmarks.map((l) => [l.tx, l.ty])];
+  const pool = world.spots.filter((s) => canReach(s) &&
+    d2(s.x, s.y, start.x, start.y) > 14 && centres.some(([cx, cy]) => d2(s.x, s.y, cx, cy) < 150));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const taken: Spot[] = [];
+  const take = (ok: (s: Spot) => boolean = () => true, gap = 18): Spot => {
+    const s = pool.find((p) => ok(p) && taken.every((q) => d2(p.x, p.y, q.x, q.y) > gap)) ??
+      pool.find((p) => !taken.includes(p)) ?? start;
+    taken.push(s);
+    return s;
+  };
+  const near = (lo: number, hi: number) => (s: Spot) => {
+    const d = d2(s.x, s.y, start.x, start.y);
+    return d > lo && d < hi;
+  };
+
+  const types: FriendType[] = ['teyze', 'simitci', 'balikci', 'amca', 'cocuk'];
+  const friends: Friend[] = Array.from({ length: level.friend }, (_, i) => {
+    const s = take(i === 0 ? near(20, 70) : undefined, 30);
+    return { x: s.x, y: s.y, type: types[Math.floor(rnd() * types.length)], prog: 0, done: false, face: rnd() < 0.5 ? 1 : -1 };
+  });
+  const fish: Fish[] = Array.from({ length: level.fish }, (_, i) => {
+    const s = take(i < 2 ? near(12, 60) : undefined);
+    return { x: s.x, y: s.y, got: false, bob: rnd() * 6 };
+  });
+  const nestSpot = level.kitten ? take(near(18, 45), 10) : null;
+  const kittenSkins = CATS.filter((c) => c.id !== skinId);
+  const kittens: Kitten[] = Array.from({ length: level.kitten }, () => {
+    const s = take(near(50, 400), 30);
+    return { x: s.x, y: s.y, state: 'wait', skin: kittenSkins[Math.floor(rnd() * kittenSkins.length)], phase: rnd() * 6, face: 1 };
+  });
+  const dogs: Dog[] = Array.from({ length: level.dogs + level.sleepers }, (_, i) => {
+    const s = take(near(55, 600), 40);
+    const sleep = i >= level.dogs;
+    return {
+      x: s.x, y: s.y, road: s.road, s: s.s, dir: rnd() < 0.5 ? 1 : -1, st: sleep ? 'sleep' : 'patrol',
+      path: null, repath: 0, chaseT: 0, cool: 0, face: 1, phase: 0, stuck: 0,
+    };
+  });
+
+  const mains = world.roads.map((r, i) => ({ r, i })).filter((o) => o.r.cls === 'main' && o.r.len > 60);
+  const carColors = ['#f2c14e', '#e8eef2', '#d64545', '#3d6fb6', '#2f3640', '#e8eef2', '#7bb661'];
+  const cars: Car[] = mains.length
+    ? Array.from({ length: level.cars }, (_, i) => {
+      const o = mains[Math.floor(rnd() * mains.length)];
+      return {
+        road: o.i, s: rnd() * o.r.len, dir: rnd() < 0.5 ? 1 : -1, speed: 7 + rnd() * 4,
+        color: i % 4 === 0 ? '#f2c14e' : carColors[Math.floor(rnd() * carColors.length)], x: 0, y: 0, hx: 1, hy: 0,
+      };
+    })
+    : [];
+
+  const maxLives = 3 + (rank >= 3 ? 1 : 0);
+  const skin = CATS.find((c) => c.id === skinId) ?? CATS[0];
+  return {
+    level, world, rank, t: 0, over: null,
+    cat: { x: start.x, y: start.y, face: 1, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin },
+    fish, friends, landmarks, kittens, nest: nestSpot ? { x: nestSpot.x, y: nestSpot.y } : null, dogs, cars,
+    score: 0, hits: 0,
+    counts: { fish: 0, friend: 0, landmark: 0, kitten: 0 },
+    need: { fish: level.fish, friend: level.friend, landmark: landmarks.length, kitten: level.kitten },
+    floaters: [], toast: { text: `${level.name}'a hoş geldin!`, t: 2.5 }, shake: 0, hud: 1, events: [],
+  };
+}
+
+function step(w: World, e: { x: number; y: number }, dx: number, dy: number, r: number) {
+  if (free(w, e.x + dx, e.y + dy, r)) {
+    e.x += dx;
+    e.y += dy;
+    return true;
+  }
+  for (const a of [0.55, -0.55, 1.1, -1.1]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    const nx = (dx * c - dy * s) * 0.85, ny = (dx * s + dy * c) * 0.85;
+    if (free(w, e.x + nx, e.y + ny, r)) {
+      e.x += nx;
+      e.y += ny;
+      return true;
+    }
+  }
+  return false;
+}
+
+function move(w: World, e: { x: number; y: number }, vx: number, vy: number, dt: number, r: number) {
+  const dist = Math.hypot(vx, vy) * dt;
+  const n = Math.max(1, Math.ceil(dist / 0.3));
+  let moved = false;
+  for (let i = 0; i < n; i++) moved = step(w, e, (vx * dt) / n, (vy * dt) / n, r) || moved;
+  return moved;
+}
+
+function toast(g: Game, text: string, t = 2.2) {
+  g.toast = { text, t };
+}
+
+function gain(g: Game, x: number, y: number, pts: number, color = '#f4a63a') {
+  g.score += pts;
+  g.floaters.push({ x, y, text: `+${pts}`, t: 0, color });
+  g.hud++;
+}
+
+function hurt(g: Game, why: string, fx: number, fy: number) {
+  const c = g.cat;
+  if (c.inv > 0 || g.over) return;
+  c.lives--;
+  g.hits++;
+  c.inv = 2;
+  g.shake = 0.45;
+  const l = Math.hypot(c.x - fx, c.y - fy) || 1;
+  move(g.world, c, ((c.x - fx) / l) * 30, ((c.y - fy) / l) * 30, 0.1, 0.5);
+  toast(g, why);
+  g.events.push('hurt');
+  g.hud++;
+  if (c.lives <= 0) {
+    g.over = 'lose';
+    g.events.push('lose');
+  }
+}
+
+export function update(g: Game, dt: number, input: Input) {
+  if (g.over) return;
+  const { world: w, cat: c } = g;
+  g.t += dt;
+  g.shake = Math.max(0, g.shake - dt);
+  c.inv = Math.max(0, c.inv - dt);
+  if (g.toast && (g.toast.t -= dt) <= 0) g.toast = null;
+
+  // ---- cat
+  const mag = Math.min(1, Math.hypot(input.dx, input.dy));
+  c.sprinting = input.sprint && c.stamina > 0.05 && mag > 0.2;
+  c.stamina = c.sprinting ? Math.max(0, c.stamina - dt * 0.35) : Math.min(1, c.stamina + dt * 0.18);
+  c.speed = mag > 0.12 ? (c.sprinting ? 10 : 6) * (1 + 0.03 * g.rank) * mag : 0;
+  c.moving = c.speed > 0;
+  if (c.moving) {
+    const [wx, wy] = screenToWorldDir(input.dx, input.dy);
+    move(w, c, wx * c.speed, wy * c.speed, dt, 0.55);
+    if (Math.abs(input.dx) > 0.12) c.face = input.dx > 0 ? 1 : -1;
+    c.phase += dt * c.speed * 1.7;
+  }
+
+  // ---- fish
+  for (const f of g.fish) {
+    if (!f.got && d2(f.x, f.y, c.x, c.y) < 1.9) {
+      f.got = true;
+      g.counts.fish++;
+      gain(g, f.x, f.y, POINTS.fish);
+      g.events.push('fish');
+      if (g.counts.fish === g.need.fish) toast(g, 'Bütün balıkları topladın!');
+    }
+  }
+
+  // ---- neighbours: stay close for a moment to be petted
+  for (const f of g.friends) {
+    if (f.done) continue;
+    if (d2(f.x, f.y, c.x, c.y) < 3.4) {
+      f.prog += dt / 1.3;
+      f.face = c.x > f.x ? 1 : -1;
+      if (f.prog >= 1) {
+        f.done = true;
+        g.counts.friend++;
+        gain(g, f.x, f.y, POINTS.friend, '#ff7aa2');
+        const lines = LINES[f.type];
+        toast(g, `"${lines[Math.floor(Math.random() * lines.length)]}"`, 2.6);
+        g.events.push('friend');
+      }
+    } else f.prog = Math.max(0, f.prog - dt);
+  }
+
+  // ---- places to discover
+  for (const l of g.landmarks) {
+    if (!l.found && d2(l.tx, l.ty, c.x, c.y) < 12) {
+      l.found = true;
+      g.counts.landmark++;
+      gain(g, c.x, c.y, POINTS.landmark, '#7fd1ff');
+      toast(g, `Keşfettin: ${l.label}`, 2.8);
+      g.events.push('landmark');
+    }
+  }
+
+  // ---- kittens follow in a line and settle in the nest
+  let leader: { x: number; y: number } = c;
+  for (const k of g.kittens) {
+    if (k.state === 'wait') {
+      k.phase += dt;
+      if (d2(k.x, k.y, c.x, c.y) < 2.2) {
+        k.state = 'follow';
+        toast(g, 'Yavru peşine takıldı, onu yuvaya götür!');
+        g.events.push('meow');
+      }
+    } else if (k.state === 'follow') {
+      const d = d2(k.x, k.y, leader.x, leader.y);
+      if (d > 1.7) {
+        const sp = Math.max(c.speed, 4) * Math.min(2, d / 2);
+        k.x += ((leader.x - k.x) / d) * sp * dt;
+        k.y += ((leader.y - k.y) / d) * sp * dt;
+        k.phase += dt * sp * 1.7;
+        k.face = leader.x - k.x > 0 ? 1 : -1;
+      }
+      leader = k;
+      if (g.nest && d2(k.x, k.y, g.nest.x, g.nest.y) < 4) {
+        k.state = 'home';
+        const n = g.counts.kitten++;
+        k.x = g.nest.x - 0.8 + n * 0.8;
+        k.y = g.nest.y + 0.3;
+        gain(g, g.nest.x, g.nest.y, POINTS.kitten, '#ffd36e');
+        toast(g, 'Yavru yuvasına kavuştu!');
+        g.events.push('meow');
+      }
+    }
+  }
+
+  // ---- dogs
+  for (const dog of g.dogs) {
+    const d = d2(dog.x, dog.y, c.x, c.y);
+    dog.cool = Math.max(0, dog.cool - dt);
+    const road = w.roads[dog.road];
+    if (dog.st === 'sleep') {
+      if (d < 3 || (c.sprinting && d < 10)) {
+        dog.st = 'chase';
+        dog.chaseT = 0;
+        toast(g, 'Köpek uyandı, kaç!');
+        g.events.push('bark');
+      }
+    } else if (dog.st === 'patrol') {
+      dog.s += dog.dir * 2.2 * dt;
+      if (dog.s < 0 || dog.s > road.len) dog.dir *= -1;
+      const [x, y] = pointAt(road, dog.s);
+      if (Math.abs(x - dog.x) > 0.01) dog.face = x > dog.x ? 1 : -1;
+      dog.x = x;
+      dog.y = y;
+      dog.phase += dt * 4;
+      if (d < 13 && dog.cool <= 0 && c.inv <= 0) {
+        dog.st = 'chase';
+        dog.chaseT = 0;
+        dog.path = null;
+        g.events.push('bark');
+      }
+    } else {
+      let tx: number, ty: number, sp: number;
+      if (dog.st === 'chase') {
+        dog.chaseT += dt;
+        if (d > 24 || dog.chaseT > 9 || c.inv > 0) {
+          dog.st = 'return';
+          dog.cool = 4;
+          dog.path = null;
+        }
+        tx = c.x;
+        ty = c.y;
+        sp = 6.4;
+      } else {
+        [tx, ty] = pointAt(road, dog.s);
+        sp = 3.6;
+        if (d2(dog.x, dog.y, tx, ty) < 1.5) {
+          dog.st = 'patrol';
+          dog.stuck = 0;
+        }
+      }
+      dog.repath -= dt;
+      if (dog.repath <= 0) {
+        dog.path = findPath(w, dog.x, dog.y, tx, ty, dog.st === 'chase' ? 30 : 60);
+        dog.repath = dog.st === 'chase' ? 0.35 : 0.8;
+      }
+      let gx = tx, gy = ty;
+      if (dog.path && d2(dog.x, dog.y, tx, ty) > 3) {
+        while (dog.path.length > 2 && d2(dog.x, dog.y, dog.path[0], dog.path[1]) < 0.9) dog.path.splice(0, 2);
+        if (dog.path.length >= 2) {
+          const k = Math.min(dog.path.length - 2, 4);
+          gx = dog.path[k];
+          gy = dog.path[k + 1];
+        }
+      }
+      const l = d2(dog.x, dog.y, gx, gy) || 1;
+      const moved = move(w, dog, ((gx - dog.x) / l) * sp, ((gy - dog.y) / l) * sp, dt, 0.4);
+      dog.stuck = moved ? 0 : dog.stuck + dt;
+      if (dog.st === 'return' && dog.stuck > 3) {
+        dog.x = tx;
+        dog.y = ty;
+      }
+      if (Math.abs(gx - dog.x) > 0.05) dog.face = gx > dog.x ? 1 : -1;
+      dog.phase += dt * sp * 1.4;
+      if (dog.st === 'chase' && d < 1.4) {
+        hurt(g, 'Köpek yakaladı!', dog.x, dog.y);
+        dog.st = 'return';
+        dog.cool = 5;
+      }
+    }
+  }
+
+  // ---- traffic on the main roads, driving on the right
+  for (const car of g.cars) {
+    const r = w.roads[car.road];
+    car.s += car.dir * car.speed * dt;
+    if (car.s > r.len) car.s -= r.len;
+    if (car.s < 0) car.s += r.len;
+    const [x, y, tx, ty] = pointAt(r, car.s);
+    const hx = tx * car.dir, hy = ty * car.dir;
+    car.x = x - hy * 2.4;
+    car.y = y + hx * 2.4;
+    car.hx = hx;
+    car.hy = hy;
+    // distance from the cat to the car's centre line
+    const px = c.x - car.x, py = c.y - car.y;
+    const along = Math.max(-2.1, Math.min(2.1, px * hx + py * hy));
+    if (d2(c.x, c.y, car.x + hx * along, car.y + hy * along) < 1.5) hurt(g, 'Dikkat, araba!', car.x, car.y);
+  }
+
+  for (const f of g.floaters) f.t += dt;
+  g.floaters = g.floaters.filter((f) => f.t < 1.2);
+
+  const done = (Object.keys(g.need) as MissionKey[]).every((k) => g.counts[k] >= g.need[k]);
+  if (done && !g.over) {
+    g.over = 'win';
+    g.events.push('win');
+    g.hud++;
+  }
+}
+
+export function result(g: Game) {
+  const timeBonus = Math.max(0, Math.round((g.level.par - g.t) * POINTS.perSecond));
+  const noHit = g.hits === 0 ? POINTS.noHit : 0;
+  const total = g.score + (g.over === 'win' ? timeBonus + noHit : 0);
+  const stars = g.over === 'win' ? 1 + (g.t <= g.level.par ? 1 : 0) + (g.hits === 0 ? 1 : 0) : 0;
+  return { base: g.score, timeBonus, noHit, total, stars, xp: Math.round(total / 10) };
+}
+
+// The nearest thing still to do, for the arrow at the edge of the screen.
+export function nextTarget(g: Game): { x: number; y: number; label: string } | null {
+  const c = g.cat;
+  if (g.nest && g.kittens.some((k) => k.state === 'follow')) return { x: g.nest.x, y: g.nest.y, label: 'Yuva' };
+  const list: { x: number; y: number; label: string }[] = [
+    ...g.fish.filter((f) => !f.got).map((f) => ({ x: f.x, y: f.y, label: 'Balık' })),
+    ...g.friends.filter((f) => !f.done).map((f) => ({ x: f.x, y: f.y, label: 'Mahalleli' })),
+    ...g.kittens.filter((k) => k.state === 'wait').map((k) => ({ x: k.x, y: k.y, label: 'Yavru' })),
+    ...g.landmarks.filter((l) => !l.found).map((l) => ({ x: l.tx, y: l.ty, label: l.label })),
+  ];
+  let best = null, bd = Infinity;
+  for (const o of list) {
+    const d = d2(o.x, o.y, c.x, c.y);
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best;
+}
