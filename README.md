@@ -2,15 +2,20 @@
 
 A mobile game where you explore real Istanbul neighborhoods as a street cat, built on OpenStreetMap data.
 
-Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap verisiyle hazırlanmış bir mobil oyun. React Native (Expo) ile iOS ve Android için yazıldı; çizimler Skia ile yapılıyor.
+Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap verisiyle hazırlanmış bir mobil oyun. React Native (Expo) ile iOS ve Android için yazıldı. Oyun 3D: three.js ile expo-gl üzerinde çiziliyor; menüler Skia ile.
 
-| Ana ekran | Semtler | Balat | Sultanahmet |
-|---|---|---|---|
-| ![Ana ekran](docs/screenshots/1-ana-ekran.png) | ![Semtler](docs/screenshots/2-semtler.png) | ![Balat](docs/screenshots/4-balat.png) | ![Sultanahmet](docs/screenshots/5-sultanahmet.png) |
+| Balat sokakları | Haliç | Fethiye Camii |
+|---|---|---|
+| ![Balat sokakları](docs/screenshots/3d-1-sokak.png) | ![Haliç](docs/screenshots/3d-2-halic.png) | ![Fethiye Camii](docs/screenshots/3d-3-fethiye.png) |
+
+| Ana ekran | Semtler |
+|---|---|
+| ![Ana ekran](docs/screenshots/1-ana-ekran.png) | ![Semtler](docs/screenshots/2-semtler.png) |
 
 ## Oyun
 
-- Her semt, OpenStreetMap'ten alınmış gerçek sokaklar ve binalarla izometrik olarak çizilir.
+- Her semt, OpenStreetMap'ten alınmış gerçek sokaklar ve binalarla 3D olarak kurulur: kiremit çatılı, cumbalı, renkli sıvalı evler; kubbeli ve minareli camiler; arnavut kaldırımı, Haliç, vapurlar, martılar ve gün batımı.
+- Kamera kedinin arkasından takip eder. Ekranın solunda sürükleyerek yürünür, sağında sürükleyerek etrafa bakılır.
 - Görevler: balık topla, mahalleliyle dost ol, gerçek yerleri keşfet (Kırmızı Mektep, Galata Kulesi, Kız Kulesi, Ayasofya…), kayıp yavruları yuvaya götür.
 - Köpekler devriye gezer ya da uyur (yanından koşarsan uyanır); ana caddelerde araba trafiği var.
 - Puan, süre ve hasarsız bitirme ile 1–3 yıldız; tecrübe puanıyla rütbe atlayıp yeni kediler açılır.
@@ -41,7 +46,7 @@ iPhone veya Android telefonda **Expo Go** uygulamasıyla terminaldeki QR kodu ok
 npx expo start --web
 ```
 
-Tarayıcıda yön tuşları (veya WASD) ile yürünür, Shift ile koşulur, Esc ile durdurulur.
+Tarayıcıda W/S ve yukarı/aşağı okları ile ileri-geri, A/D ile yana yürünür; sol/sağ oklar (veya Q/E) kamerayı çevirir. Shift ile koşulur, Esc ile durdurulur.
 
 ## Proje yapısı
 
@@ -50,10 +55,13 @@ App.tsx                  ekranlar arası geçiş, ilerleme kaydı
 src/game/levels.ts       semtler, görevler, rütbeler, kediler
 src/game/world.ts        harita verisini okuma, çarpışma ızgarası, yol bulma
 src/game/engine.ts       oyun kuralları (kedi, köpekler, arabalar, görevler, puan)
-src/game/scene.ts        izometrik binalar, kubbeler, minareler, zemin parçaları
-src/game/render.ts       her karenin çizimi
-src/game/sprites.ts      kedi, köpek, mahalleli, balık çizimleri
-src/screens/             ana ekran, semtler, oyun ekranı
+src/three/city.ts        3D şehir: binalar, çatılar, cumbalar, camiler, zemin, su, ağaçlar
+src/three/textures.ts    cephe, kiremit, kaldırım dokuları (kodla üretilir)
+src/three/props.ts       kedi, köpek, mahalleli, balık, araba, vapur, martı modelleri
+src/three/stage.ts       gökyüzü, ışık, takip kamerası, hareketli nesneler
+src/screens/Game3DScreen.tsx  3D oyun ekranı ve dokunmatik kontroller
+src/game/scene.ts, render.ts, sprites.ts  eski 2D izometrik çizim (ana ekran ve harita kartları)
+src/screens/             ana ekran, semtler, oyun ekranları
 tools/osm2game.py        .osm dosyasını oyun haritasına (assets/maps/*.json) çevirir
 data/osm/                OpenStreetMap'ten indirilen ham veriler
 ```

@@ -1,0 +1,584 @@
+import * as THREE from 'three';
+import type { LevelDef } from '../game/levels';
+import { World, latLonToWorld, blocked } from '../game/world';
+import { mulberry } from '../game/iso';
+import { Buf, RGB, V3, rgb, scale, mixRGB, proto, mat } from './geom';
+import { materials, Materials } from './materials';
+
+// Builds the 3D town from the OpenStreetMap data of one district.
+// Map x is east, map y is south; in 3D that is x east, y up, z south.
+
+export interface City {
+  group: THREE.Group;
+  water: number[]; // sample points far out in the water, [x, z, ...], for boats
+  size: { w: number; h: number };
+}
+
+type MatKey = Exclude<keyof Materials, 'skyline' | 'blob'>;
+const BLOCK = 200;
+
+const hash = (i: number) => ((i * 2654435761) >>> 0) % 9973;
+const UP: V3 = [0, 1, 0];
+const DOWN: V3 = [0, -1, 0];
+
+const CREAM = rgb('#f3e6cf');
+const LEAD = rgb('#7d8994');
+const STONE = rgb('#e8ddc9');
+const EAVE = rgb('#5e4636');
+
+function inside(x: number, y: number, r: number[]) {
+  let c = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const yi = r[i + 1], yj = r[j + 1];
+    if (yi > y !== yj > y && x < ((r[j] - r[i]) * (y - yi)) / (yj - yi) + r[i]) c = !c;
+  }
+  return c;
+}
+
+function circleRing(cx: number, cy: number, r: number, n = 16) {
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(cx + Math.cos((i / n) * Math.PI * 2) * r, cy + Math.sin((i / n) * Math.PI * 2) * r);
+  return out;
+}
+
+// Smallest rectangle around a footprint: centre, unit axis along the long side, half lengths.
+function obb(r: number[]) {
+  const pts: [number, number][] = [];
+  for (let i = 0; i < r.length; i += 2) pts.push([r[i], r[i + 1]]);
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo: [number, number][] = [], hi: [number, number][] = [];
+  for (const p of pts) {
+    while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
+    lo.push(p);
+  }
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop();
+    hi.push(p);
+  }
+  const hull = lo.slice(0, -1).concat(hi.slice(0, -1));
+  let best = { area: Infinity, cx: 0, cy: 0, ux: 1, uy: 0, a: 0, b: 0 };
+  for (let i = 0; i < hull.length; i++) {
+    const [x0, y0] = hull[i], [x1, y1] = hull[(i + 1) % hull.length];
+    const l = Math.hypot(x1 - x0, y1 - y0);
+    if (l < 1e-6) continue;
+    const ux = (x1 - x0) / l, uy = (y1 - y0) / l;
+    let mina = Infinity, maxa = -Infinity, minb = Infinity, maxb = -Infinity;
+    for (const [x, y] of hull) {
+      const a = x * ux + y * uy, b = -x * uy + y * ux;
+      mina = Math.min(mina, a);
+      maxa = Math.max(maxa, a);
+      minb = Math.min(minb, b);
+      maxb = Math.max(maxb, b);
+    }
+    const area = (maxa - mina) * (maxb - minb);
+    if (area < best.area) {
+      const ca = (mina + maxa) / 2, cb = (minb + maxb) / 2;
+      best = { area, cx: ca * ux - cb * uy, cy: ca * uy + cb * ux, ux, uy, a: (maxa - mina) / 2, b: (maxb - minb) / 2 };
+    }
+  }
+  if (best.a < best.b) best = { ...best, ux: -best.uy, uy: best.ux, a: best.b, b: best.a };
+  return best;
+}
+
+interface Bufs { [k: string]: Buf }
+
+export function buildCity(level: LevelDef, world: World): City {
+  const data = world.data;
+  const mats = materials();
+  const blocks = new Map<string, Bufs>();
+  const bufAt = (x: number, y: number, k: MatKey) => {
+    const key = `${Math.floor(x / BLOCK)},${Math.floor(y / BLOCK)}`;
+    let b = blocks.get(key);
+    if (!b) blocks.set(key, (b = {}));
+    return b[k] ?? (b[k] = new Buf());
+  };
+
+  // ---------------------------------------------------------------- buildings
+  const red = data.pois.find((p) => p.n.includes('Fener Rum Lisesi'));
+  const list = data.buildings.map((b) => ({ h: b[0], kind: b[1], ring: b[2], name: b[3] ?? '', wall: '' }));
+  if (level.id === 'uskudar') {
+    const [kx, ky] = latLonToWorld(world, 41.02111, 29.00408);
+    list.push({ h: 7, kind: 'house', ring: [kx - 9, ky - 5, kx + 7, ky - 5, kx + 7, ky + 5, kx - 9, ky + 5], name: '', wall: '#f3efe6' });
+    list.push({ h: 24, kind: 'tower', ring: circleRing(kx + 3, ky, 3.4), name: 'Kız Kulesi', wall: '#f6f2ea' });
+  }
+  const palette = level.walls.map((w) => mixRGB(rgb(w), CREAM, 0.3));
+  const roofs = level.roofs.map((r) => rgb(r));
+
+  list.forEach((b, idx) => {
+    const r = b.ring;
+    const n = r.length / 2;
+    if (n < 3) return;
+    let area2 = 0, cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      area2 += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1];
+      cx += r[i * 2];
+      cy += r[i * 2 + 1];
+    }
+    cx /= n;
+    cy /= n;
+    const area = Math.abs(area2 / 2);
+    const rnd = mulberry(hash(idx) + 17);
+    let { h, kind } = b;
+    let wall = b.wall ? rgb(b.wall) : palette[hash(idx) % palette.length];
+    wall = scale(wall, 0.94 + rnd() * 0.1);
+    let roofC = roofs[hash(idx + 7) % roofs.length];
+    let wallMat: MatKey = 'facade';
+    let pitched = true;
+    let dome = 0;
+    if (kind === 'mosque') {
+      wall = STONE;
+      wallMat = 'stone';
+      pitched = false;
+      h = Math.max(h, area > 1500 ? 16 : 9);
+    } else if (kind === 'church' || kind === 'synagogue') {
+      wall = rgb('#dccab0');
+      wallMat = 'stone';
+      roofC = rgb('#a8472f');
+    } else if (kind === 'tower') {
+      wall = b.wall ? rgb(b.wall) : rgb('#c9b18a');
+      wallMat = 'stone';
+      pitched = false;
+    } else if (kind === 'school') {
+      wall = rgb('#e2cfb2');
+    }
+    if (red && inside(red.x, red.y, r)) {
+      wall = rgb('#a9452f');
+      roofC = rgb('#7d2a1d');
+      wallMat = 'stone';
+      h = Math.max(h, 18);
+      dome = Math.sqrt(area) * 0.14;
+    }
+    if (area > 2600 || h > 26) pitched = false;
+
+    const sgn = area2 > 0 ? 1 : -1;
+    const B = (k: MatKey) => bufAt(cx, cy, k);
+    const gH = wallMat === 'stone' ? 0 : Math.min(h, 3.6);
+    const dark = scale(wall, 0.72), mid = scale(wall, 0.92);
+
+    // walls
+    let best = -1, bestLen = 0;
+    for (let i = 0; i < n; i++) {
+      const ax = r[i * 2], ay = r[i * 2 + 1];
+      const j = (i + 1) % n;
+      const bx = r[j * 2], by = r[j * 2 + 1];
+      const ex = bx - ax, ey = by - ay;
+      const len = Math.hypot(ex, ey);
+      if (len < 0.05) continue;
+      const nx = (sgn * ey) / len, ny = (-sgn * ex) / len;
+      const N: V3 = [nx, 0, ny];
+      const A0: V3 = [ax, 0, ay], B0: V3 = [bx, 0, by];
+      const short = len < 2;
+      if (wallMat === 'stone') {
+        const u = short ? 0.2 * (len / 3) : Math.max(1, Math.round(len / 3));
+        const v = Math.max(1, Math.round(h / 4));
+        B('stone').quad(A0, B0, [bx, h, by], [ax, h, ay], N, [dark, dark, wall, wall], [[0, 0], [u, 0], [u, v], [0, v]]);
+        continue;
+      }
+      // ground floor: a shop window and a door per two bays
+      const ug = short ? 0.12 * (len / 5.2) : Math.max(1, Math.round(len / 5.2));
+      const vg = gH / 3.6;
+      B('ground').quad(A0, B0, [bx, gH, by], [ax, gH, ay], N, [dark, dark, mid, mid], [[0, 0], [ug, 0], [ug, vg], [0, vg]]);
+      if (h > gH + 0.5) {
+        const floors = Math.max(1, Math.round((h - gH) / 3));
+        const uu = short ? 0.25 * (len / 2.6) : Math.max(1, Math.round(len / 2.6));
+        B('facade').quad([ax, gH, ay], [bx, gH, by], [bx, h, by], [ax, h, ay], N, [mid, mid, wall, wall], [[0, 0], [uu, 0], [uu, floors], [0, floors]]);
+      }
+      if (len > bestLen && len >= 5 && h >= 7.5 && kind === 'house') {
+        const mx = (ax + bx) / 2, my = (ay + by) / 2;
+        if (!blocked(world, mx + nx * 2.5, my + ny * 2.5) && !blocked(world, mx + nx * 4, my + ny * 4)) {
+          best = i;
+          bestLen = len;
+        }
+      }
+    }
+
+    // a cumba: the wooden bay window that hangs over the street
+    if (best >= 0 && rnd() < 0.6) {
+      const i = best, j = (i + 1) % n;
+      const ax = r[i * 2], ay = r[i * 2 + 1], bx = r[j * 2], by = r[j * 2 + 1];
+      const len = Math.hypot(bx - ax, by - ay);
+      const ux = (bx - ax) / len, uy = (by - ay) / len;
+      const nx = sgn * uy, ny = -sgn * ux;
+      const w = Math.min(len * 0.62, 2.6 * Math.max(1, Math.round((len * 0.5) / 2.6)));
+      const t0 = (len - w) / 2, dep = 0.75;
+      const z0 = gH + 0.4, z1 = Math.min(h - 0.25, gH + 0.4 + 3 * Math.max(1, Math.floor((h - gH - 0.6) / 3)));
+      const p = (t: number, o: number, z: number): V3 => [ax + ux * t + nx * o, z, ay + uy * t + ny * o];
+      const fl = Math.max(1, Math.round((z1 - z0) / 3));
+      const bays = Math.max(1, Math.round(w / 2.6));
+      const cw = scale(wall, 1.03);
+      B('facade').quad(p(t0, dep, z0), p(t0 + w, dep, z0), p(t0 + w, dep, z1), p(t0, dep, z1), [nx, 0, ny], cw,
+        [[0, 0], [bays, 0], [bays, fl], [0, fl]]);
+      for (const [t, s] of [[t0, -1], [t0 + w, 1]] as const) {
+        B('facade').quad(p(t, 0, z0), p(t, dep, z0), p(t, dep, z1), p(t, 0, z1), [ux * s, 0, uy * s], scale(cw, 0.9),
+          [[0, 0], [0.24, 0], [0.24, fl], [0, fl]]);
+      }
+      B('plain').quad(p(t0, 0, z0), p(t0 + w, 0, z0), p(t0 + w, dep, z0), p(t0, dep, z0), DOWN, scale(wall, 0.55));
+      // a small tiled roof sloping down from the wall
+      const rz = z1 + 0.35;
+      const sn = [nx * 0.4, 0.92, ny * 0.4] as V3;
+      B('tiles').quad(p(t0 - 0.15, 0, rz), p(t0 + w + 0.15, 0, rz), p(t0 + w + 0.15, dep + 0.2, z1 - 0.05), p(t0 - 0.15, dep + 0.2, z1 - 0.05), sn, roofC,
+        [[0, 0], [w / 1.6, 0], [w / 1.6, 0.6], [0, 0.6]]);
+      for (const [t, s] of [[t0 - 0.15, -1], [t0 + w + 0.15, 1]] as const) {
+        B('plain').tri(p(t, 0, rz), p(t, 0, z1 - 0.05), p(t, dep + 0.2, z1 - 0.05), [ux * s, 0, uy * s], scale(roofC, 0.6));
+      }
+    }
+
+    // roof
+    const box = obb(r);
+    const rect = area / (4 * box.a * box.b);
+    if (pitched && rect > 0.7 && box.b > 1.2) {
+      const e = 0.45;
+      const L = box.a + e, W = box.b + e;
+      const rise = W * 0.55;
+      const y0 = h - 0.1, y1 = y0 + rise;
+      const { ux, uy } = box;
+      const vx = -uy, vy = ux;
+      const P = (a: number, bb: number, y: number): V3 => [box.cx + ux * a + vx * bb, y, box.cy + uy * a + vy * bb];
+      const ridge = Math.max(0, L - W);
+      const slope = Math.hypot(W, rise) / 1.6;
+      const T = 1 / 1.6;
+      const nl = Math.hypot(rise, W);
+      // two long sides
+      for (const s of [1, -1]) {
+        const nn: V3 = [(vx * s * rise) / nl, W / nl, (vy * s * rise) / nl];
+        B('tiles').quad(P(-L, W * s, y0), P(L, W * s, y0), P(ridge, 0, y1), P(-ridge, 0, y1), nn, roofC,
+          [[-L * T, 0], [L * T, 0], [ridge * T, slope], [-ridge * T, slope]]);
+      }
+      // two hipped ends
+      for (const s of [1, -1]) {
+        const nn: V3 = [(ux * s * rise) / nl, W / nl, (uy * s * rise) / nl];
+        B('tiles').tri(P(L * s, -W, y0), P(L * s, W, y0), P(ridge * s, 0, y1), nn, scale(roofC, 0.93),
+          [[-W * T, 0], [W * T, 0], [0, slope]]);
+      }
+      B('plain').quad(P(-L, -W, y0), P(L, -W, y0), P(L, W, y0), P(-L, W, y0), DOWN, EAVE);
+      // chimney
+      if (rnd() < 0.45 && box.a > 3) {
+        const ca = (rnd() - 0.5) * ridge * 1.4, cb = (rnd() - 0.5) * W * 0.5;
+        const [x, , z] = P(ca, cb, 0);
+        const top = y1 + 0.7;
+        const hh = top - y0;
+        B('plain').add(proto('box', () => new THREE.BoxGeometry(1, 1, 1)), mat(x, y0 + hh / 2, z, 0.55, hh, 0.55, Math.atan2(-uy, ux)), scale(wall, 0.85));
+        B('plain').add(proto('box', () => new THREE.BoxGeometry(1, 1, 1)), mat(x, top + 0.05, z, 0.75, 0.12, 0.75, Math.atan2(-uy, ux)), rgb('#6b5a50'));
+      }
+    } else {
+      // flat roof
+      const contour: THREE.Vector2[] = [];
+      for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(r[i * 2], r[i * 2 + 1]));
+      const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+      const top = kind === 'mosque' ? STONE : kind === 'tower' ? scale(wall, 0.9) : rgb(rnd() < 0.5 ? '#d4cbbd' : '#c9bfb1');
+      for (const [a, bb, c] of tris) {
+        B('plain').tri([contour[a].x, h, contour[a].y], [contour[bb].x, h, contour[bb].y], [contour[c].x, h, contour[c].y], UP, top);
+      }
+      // a thin parapet edge so flat tops do not look cut off
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ax = r[i * 2], ay = r[i * 2 + 1], bx = r[j * 2], by = r[j * 2 + 1];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 0.05) continue;
+        const nx = (sgn * (by - ay)) / len, ny = (-sgn * (bx - ax)) / len;
+        B('plain').quad([ax, h, ay], [bx, h, by], [bx, h + 0.35, by], [ax, h + 0.35, ay], [nx, 0, ny], scale(top, 1.05));
+      }
+    }
+
+    // domes and minarets
+    const plain = B('plain');
+    const addDome = (x: number, z: number, y: number, rd: number) => {
+      plain.add(proto('drum', () => new THREE.CylinderGeometry(1, 1, 1, 20, 1, true)), mat(x, y + rd * 0.17, z, rd * 1.02, rd * 0.34, rd * 1.02), STONE);
+      plain.add(proto('dome', () => new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2)), mat(x, y + rd * 0.34, z, rd, rd * 0.95, rd), LEAD);
+      plain.add(proto('fin', () => new THREE.CylinderGeometry(0.08, 0.12, 1, 6)), mat(x, y + rd * 1.29 + 0.6, z, 1, 1.2, 1), rgb('#d9b25a'));
+      plain.add(proto('ball', () => new THREE.SphereGeometry(1, 8, 6)), mat(x, y + rd * 1.29 + 1.3, z, 0.22, 0.22, 0.22), rgb('#d9b25a'));
+    };
+    if (kind === 'mosque' && area > 60) {
+      const rd = Math.min(Math.sqrt(area) * 0.3, 17);
+      if (area > 2000) {
+        for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) addDome(cx + ox * rd * 1.05, cy + oy * rd * 1.05, h, rd * 0.55);
+      }
+      addDome(cx, cy, h + (area > 2000 ? rd * 0.25 : 0), rd);
+      const count = b.name === 'Sultan Ahmet Camii' ? 6 : b.name === 'Ayasofya' ? 4 : area > 1500 ? 2 : area > 150 ? 1 : 0;
+      const mh = area > 3000 ? 48 : area > 800 ? 34 : 24;
+      for (let s = 0; s < count; s++) {
+        let bi = -1, bd = -1;
+        for (let i = 0; i < n; i++) {
+          const a = (Math.atan2(r[i * 2 + 1] - cy, r[i * 2] - cx) + Math.PI * 2) % (Math.PI * 2);
+          if (Math.floor((a / (Math.PI * 2)) * count) !== s) continue;
+          const d = Math.hypot(r[i * 2] - cx, r[i * 2 + 1] - cy);
+          if (d > bd) {
+            bd = d;
+            bi = i;
+          }
+        }
+        if (bi < 0) continue;
+        const x = r[bi * 2], z = r[bi * 2 + 1];
+        const rr = mh > 40 ? 1.5 : 1.15;
+        plain.add(proto('box', () => new THREE.BoxGeometry(1, 1, 1)), mat(x, h * 0.35, z, rr * 2.6, h * 0.7, rr * 2.6), STONE);
+        plain.add(proto('shaft', () => new THREE.CylinderGeometry(1, 1, 1, 10)), mat(x, mh / 2, z, rr, mh, rr), rgb('#efe6d6'));
+        for (const f of mh > 40 ? [0.55, 0.72, 0.86] : [0.78]) {
+          plain.add(proto('balc', () => new THREE.CylinderGeometry(1, 0.85, 1, 12)), mat(x, mh * f, z, rr * 1.55, 0.55, rr * 1.55), rgb('#ddd2bf'));
+        }
+        plain.add(proto('cone', () => new THREE.ConeGeometry(1, 1, 10)), mat(x, mh + rr * 2.6, z, rr * 1.08, rr * 5.2, rr * 1.08), LEAD);
+        plain.add(proto('fin', () => new THREE.CylinderGeometry(0.08, 0.12, 1, 6)), mat(x, mh + rr * 5.2 + 0.6, z, 1, 1.2, 1), rgb('#d9b25a'));
+      }
+    }
+    if (dome) addDome(cx, cy, h, dome);
+    if (kind === 'tower') {
+      const rr = Math.sqrt(area / Math.PI);
+      plain.add(proto('cone', () => new THREE.ConeGeometry(1, 1, 10)), mat(cx, h + rr * 0.85, cy, rr * 1.18, rr * 1.7, rr * 1.18), rgb('#5b6470'));
+    }
+  });
+
+  // ---------------------------------------------------------------- ground
+  const { size, cols, cells } = data.ground;
+  type Layer = { mat: MatKey; y: number; col: RGB; uv: number };
+  const LAYER: Record<string, Layer> = {
+    // layers sit a few centimetres apart so they do not flicker against each other far away
+    water: { mat: 'water', y: 0.05, col: rgb('#ffffff'), uv: 0 },
+    green: { mat: 'plain', y: 0.07, col: rgb('#86a85e'), uv: 0 },
+    pitch: { mat: 'plain', y: 0.09, col: rgb('#6f9a4e'), uv: 0 },
+    plaza: { mat: 'cobble', y: 0.11, col: rgb('#e0cfae'), uv: 2 },
+    path: { mat: 'cobble', y: 0.13, col: rgb('#e3d2b0'), uv: 1.6 },
+    street: { mat: 'cobble', y: 0.15, col: rgb('#c4b59c'), uv: 2 },
+    steps: { mat: 'cobble', y: 0.17, col: rgb('#d6cab4'), uv: 1 },
+    main: { mat: 'asphalt', y: 0.19, col: rgb('#6a6562'), uv: 4 },
+  };
+  const QUAY = rgb('#cdbfa5');
+  cells.forEach((cell, ci) => {
+    const x0 = (ci % cols) * size, y0 = Math.floor(ci / cols) * size;
+    for (const k of Object.keys(LAYER)) {
+      const polys = cell[k];
+      if (!polys) continue;
+      const L = LAYER[k];
+      const buf = bufAt(x0 + 1, y0 + 1, L.mat);
+      for (const rings of polys) {
+        if (!rings.length || rings[0].length < 6) continue;
+        const toV = (ring: number[]) => {
+          const out: THREE.Vector2[] = [];
+          for (let i = 0; i < ring.length; i += 2) out.push(new THREE.Vector2(ring[i], ring[i + 1]));
+          if (out.length > 1 && out[0].equals(out[out.length - 1])) out.pop();
+          return out;
+        };
+        const contour = toV(rings[0]);
+        const holes = rings.slice(1).map(toV).filter((h) => h.length >= 3);
+        const all = contour.concat(...holes);
+        let tris: number[][] = [];
+        try {
+          tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+        } catch {
+          tris = [];
+        }
+        const uv = (v: THREE.Vector2): [number, number] => (L.uv ? [v.x / L.uv, v.y / L.uv] : [0, 0]);
+        for (const [a, b, c] of tris) {
+          buf.tri([all[a].x, L.y, all[a].y], [all[b].x, L.y, all[b].y], [all[c].x, L.y, all[c].y], UP, L.col, [uv(all[a]), uv(all[b]), uv(all[c])]);
+        }
+        if (k === 'water') {
+          // a stone quay along the shore, on the land side
+          const quay = bufAt(x0 + 1, y0 + 1, 'plain');
+          rings.forEach((ring, ri) => {
+            let a2 = 0;
+            const m = ring.length / 2;
+            for (let i = 0; i < m; i++) {
+              const j = (i + 1) % m;
+              a2 += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
+            }
+            const s = (a2 > 0 ? 1 : -1) * (ri === 0 ? 1 : -1);
+            const onEdge = (x: number, y: number) =>
+              Math.abs(x - x0) < 0.5 || Math.abs(x - x0 - size) < 0.5 || Math.abs(y - y0) < 0.5 || Math.abs(y - y0 - size) < 0.5;
+            for (let i = 0; i < m; i++) {
+              const j = (i + 1) % m;
+              const ax = ring[i * 2], ay = ring[i * 2 + 1], bx = ring[j * 2], by = ring[j * 2 + 1];
+              const len = Math.hypot(bx - ax, by - ay);
+              if (len < 0.05 || (onEdge(ax, ay) && onEdge(bx, by))) continue;
+              const nx = (s * (by - ay)) / len, ny = (-s * (bx - ax)) / len;
+              const w = 1.1;
+              quay.quad([ax, 0.22, ay], [bx, 0.22, by], [bx + nx * w, 0.22, by + ny * w], [ax + nx * w, 0.22, ay + ny * w], UP, QUAY);
+              quay.quad([ax, -0.6, ay], [bx, -0.6, by], [bx, 0.22, by], [ax, 0.22, ay], [-nx, 0, -ny], scale(QUAY, 0.7));
+            }
+          });
+        }
+      }
+    }
+  });
+
+  // dashed centre lines on the main roads
+  const DASH = rgb('#f1ece0');
+  for (const [cls, pts] of data.roads) {
+    if (cls !== 'main') continue;
+    let carry = 0;
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const ax = pts[i], ay = pts[i + 1], bx = pts[i + 2], by = pts[i + 3];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 0.01) continue;
+      const ux = (bx - ax) / len, uy = (by - ay) / len;
+      for (let t = carry; t < len; t += 3.8) {
+        const t1 = Math.min(len, t + 1.6);
+        const px = -uy * 0.08, py = ux * 0.08;
+        bufAt(ax, ay, 'plain').quad(
+          [ax + ux * t + px, 0.21, ay + uy * t + py], [ax + ux * t1 + px, 0.21, ay + uy * t1 + py],
+          [ax + ux * t1 - px, 0.21, ay + uy * t1 - py], [ax + ux * t - px, 0.21, ay + uy * t - py], UP, DASH);
+        carry = t + 3.8 - len;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- beyond the map
+  const W = world.w, H = world.h;
+  const isWater = (x: number, y: number) => {
+    const c = Math.min(cols - 1, Math.max(0, Math.floor(x / size)));
+    const rr = Math.min(data.ground.rows - 1, Math.max(0, Math.floor(y / size)));
+    const polys = cells[rr * cols + c]?.water;
+    return !!polys && polys.some((rings) => inside(x, y, rings[0]) && !rings.slice(1).some((hole) => inside(x, y, hole)));
+  };
+  // each side of the map is cut into pieces; a piece whose edge is mostly water continues as open water
+  const SEG = 8;
+  const segWater = (f: (t: number) => [number, number]) =>
+    Array.from({ length: SEG }, (_, k) => {
+      let n = 0;
+      for (let i = 0; i < 12; i++) {
+        const [x, y] = f((k + (i + 0.5) / 12) / SEG);
+        if (isWater(x, y)) n++;
+      }
+      return n > 6;
+    });
+  const sides = {
+    n: segWater((t) => [t * W, 3]),
+    s: segWater((t) => [t * W, H - 3]),
+    w: segWater((t) => [3, t * H]),
+    e: segWater((t) => [W - 3, t * H]),
+  };
+  const outWater = (x: number, z: number) => {
+    const cx = Math.max(0, Math.min(W - 0.01, x)), cz = Math.max(0, Math.min(H - 0.01, z));
+    const sx = Math.floor((cx / W) * SEG), sz = Math.floor((cz / H) * SEG);
+    return (z < 0 && sides.n[sx]) || (z > H && sides.s[sx]) || (x < 0 && sides.w[sz]) || (x > W && sides.e[sz]);
+  };
+  const FAR = 2500;
+  const LAND_OUT = rgb('#d8c9ad');
+  const outer = new Buf();
+  const oq = (x0: number, z0: number, x1: number, z1: number, y: number, col: RGB, b: Buf) =>
+    b.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], UP, col, [[x0 / 2, z0 / 2], [x1 / 2, z0 / 2], [x1 / 2, z1 / 2], [x0 / 2, z1 / 2]]);
+  oq(-FAR, -FAR, W + FAR, 0, -0.12, LAND_OUT, outer);
+  oq(-FAR, H, W + FAR, H + FAR, -0.12, LAND_OUT, outer);
+  oq(-FAR, 0, 0, H, -0.12, LAND_OUT, outer);
+  oq(W, 0, W + FAR, H, -0.12, LAND_OUT, outer);
+  oq(0, 0, W, H, 0, rgb('#e3d6bd'), outer);
+  const outerWater = new Buf();
+  const WHITE = rgb('#ffffff');
+  for (let k = 0; k < SEG; k++) {
+    const x0 = (k / SEG) * W, x1 = ((k + 1) / SEG) * W, z0 = (k / SEG) * H, z1 = ((k + 1) / SEG) * H;
+    if (sides.n[k]) oq(x0, -FAR, x1, 0, 0.05, WHITE, outerWater);
+    if (sides.s[k]) oq(x0, H, x1, H + FAR, 0.05, WHITE, outerWater);
+    if (sides.w[k]) oq(-FAR, z0, 0, z1, 0.05, WHITE, outerWater);
+    if (sides.e[k]) oq(W, z0, W + FAR, z1, 0.05, WHITE, outerWater);
+  }
+  // corners next to open water on both sides
+  if (sides.n[0] && sides.w[0]) oq(-FAR, -FAR, 0, 0, 0.05, WHITE, outerWater);
+  if (sides.n[SEG - 1] && sides.e[0]) oq(W, -FAR, W + FAR, 0, 0.05, WHITE, outerWater);
+  if (sides.s[0] && sides.w[SEG - 1]) oq(-FAR, H, 0, H + FAR, 0.05, WHITE, outerWater);
+  if (sides.s[SEG - 1] && sides.e[SEG - 1]) oq(W, H, W + FAR, H + FAR, 0.05, WHITE, outerWater);
+
+  // made-up houses past the edges of the map on the land sides, so the town does not just stop
+  const filler = { tiles: new Buf(), facade: new Buf(), ground: new Buf(), plain: new Buf() };
+  const frnd = mulberry(level.seed * 31 + 7);
+  const fillHouse = (x: number, z: number, rot: number) => {
+    const a = 3.5 + frnd() * 2.5, bb = 3 + frnd() * 1.8;
+    const h = 3.6 + 3 * (1 + Math.floor(frnd() * 3));
+    const ux = Math.cos(rot), uy = Math.sin(rot);
+    const vx = -uy, vy = ux;
+    const C = (s: number, t: number): [number, number] => [x + ux * a * s + vx * bb * t, z + uy * a * s + vy * bb * t];
+    const corners = [C(-1, -1), C(1, -1), C(1, 1), C(-1, 1)];
+    const wall = scale(palette[Math.floor(frnd() * palette.length)], 0.95);
+    const roofC = roofs[Math.floor(frnd() * roofs.length)];
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = corners[i], [bx, by] = corners[(i + 1) % 4];
+      const len = Math.hypot(bx - ax, by - ay);
+      const N: V3 = [(by - ay) / len, 0, -(bx - ax) / len];
+      const ug = Math.max(1, Math.round(len / 5.2)), uu = Math.max(1, Math.round(len / 2.6)), fl = Math.round((h - 3.6) / 3);
+      filler.ground.quad([ax, -0.15, ay], [bx, -0.15, by], [bx, 3.6, by], [ax, 3.6, ay], N, scale(wall, 0.8), [[0, 0], [ug, 0], [ug, 1], [0, 1]]);
+      filler.facade.quad([ax, 3.6, ay], [bx, 3.6, by], [bx, h, by], [ax, h, ay], N, wall, [[0, 0], [uu, 0], [uu, fl], [0, fl]]);
+    }
+    const L = a + 0.4, Wd = bb + 0.4, rise = Wd * 0.55, y0 = h - 0.1, y1 = y0 + rise, ridge = Math.max(0, L - Wd);
+    const P = (s: number, t: number, y: number): V3 => [x + ux * s + vx * t, y, z + uy * s + vy * t];
+    const nl = Math.hypot(rise, Wd);
+    for (const s of [1, -1]) {
+      filler.tiles.quad(P(-L, Wd * s, y0), P(L, Wd * s, y0), P(ridge, 0, y1), P(-ridge, 0, y1), [(vx * s * rise) / nl, Wd / nl, (vy * s * rise) / nl], roofC,
+        [[-L / 1.6, 0], [L / 1.6, 0], [ridge / 1.6, nl / 1.6], [-ridge / 1.6, nl / 1.6]]);
+      filler.tiles.tri(P(L * s, -Wd, y0), P(L * s, Wd, y0), P(ridge * s, 0, y1), [(ux * s * rise) / nl, Wd / nl, (uy * s * rise) / nl], scale(roofC, 0.93),
+        [[-Wd / 1.6, 0], [Wd / 1.6, 0], [0, nl / 1.6]]);
+    }
+  };
+  const band = 170, step = 15;
+  for (let gx = -band; gx < W + band; gx += step) {
+    for (let gz = -band; gz < H + band; gz += step) {
+      const out = gx < -8 || gz < -8 || gx > W + 8 || gz > H + 8;
+      if (!out) continue;
+      if (outWater(gx, gz) || outWater(gx + 12, gz) || outWater(gx - 12, gz) || outWater(gx, gz + 12) || outWater(gx, gz - 12)) continue;
+      if (frnd() < 0.18) continue;
+      fillHouse(gx + (frnd() - 0.5) * 4, gz + (frnd() - 0.5) * 4, (frnd() < 0.5 ? 0 : Math.PI / 2) + (frnd() - 0.5) * 0.3);
+    }
+  }
+
+  // ---------------------------------------------------------------- trees
+  const trees = data.trees;
+  const round: number[] = [], cypress: number[] = [];
+  for (let i = 0; i < trees.length; i += 2) (hash(i) % 10 < 3 ? cypress : round).push(trees[i], trees[i + 1]);
+  const roundGeo = (() => {
+    const b = new Buf();
+    b.add(proto('trunk', () => new THREE.CylinderGeometry(0.16, 0.24, 1, 6)), mat(0, 1.2, 0, 1, 2.4, 1), rgb('#6b4b34'));
+    b.add(proto('crown', () => new THREE.IcosahedronGeometry(1, 1)), mat(0, 3.6, 0, 2.3, 2.0, 2.3), rgb('#6f9a48'));
+    b.add(proto('crown', () => new THREE.IcosahedronGeometry(1, 1)), mat(0.9, 4.4, 0.4, 1.5, 1.4, 1.5), rgb('#7fae55'));
+    b.add(proto('crown', () => new THREE.IcosahedronGeometry(1, 1)), mat(-0.7, 4.6, -0.5, 1.3, 1.2, 1.3), rgb('#86b35a'));
+    return b.geometry();
+  })();
+  const cypressGeo = (() => {
+    const b = new Buf();
+    b.add(proto('trunk', () => new THREE.CylinderGeometry(0.16, 0.24, 1, 6)), mat(0, 0.6, 0, 0.8, 1.2, 0.8), rgb('#5b4030'));
+    const pts = [0, 0.55, 0.8, 0.85, 0.8, 0.65, 0.4, 0.05].map((rr, i) => new THREE.Vector2(rr, i * 1.25));
+    b.add(proto('cyp', () => new THREE.LatheGeometry(pts, 8)), mat(0, 0.8, 0, 1, 1, 1), rgb('#3f6a3a'));
+    return b.geometry();
+  })();
+  const group = new THREE.Group();
+  const forest = (geo: THREE.BufferGeometry, pts: number[]) => {
+    if (!pts.length) return;
+    const im = new THREE.InstancedMesh(geo, mats.plain, pts.length / 2);
+    const trnd = mulberry(pts.length + 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < pts.length; i += 2) {
+      const s = 0.8 + trnd() * 0.5;
+      im.setMatrixAt(i / 2, mat(pts[i], 0, pts[i + 1], s, s * (0.9 + trnd() * 0.3), s, trnd() * 6.28));
+      im.setColorAt(i / 2, c.setScalar(0.85 + trnd() * 0.3));
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    group.add(im);
+  };
+  forest(roundGeo, round);
+  forest(cypressGeo, cypress);
+
+  // ---------------------------------------------------------------- meshes
+  for (const bufs of blocks.values()) {
+    for (const k of Object.keys(bufs) as MatKey[]) {
+      if (bufs[k].empty) continue;
+      group.add(new THREE.Mesh(bufs[k].geometry(), mats[k]));
+    }
+  }
+  group.add(new THREE.Mesh(outer.geometry(), mats.cobble));
+  if (!outerWater.empty) group.add(new THREE.Mesh(outerWater.geometry(), mats.water));
+  for (const k of Object.keys(filler) as (keyof typeof filler)[]) {
+    if (!filler[k].empty) group.add(new THREE.Mesh(filler[k].geometry(), mats[k]));
+  }
+  group.traverse((o) => {
+    o.matrixAutoUpdate = false;
+    o.updateMatrix();
+  });
+
+  // open water for boats: points with water all around them
+  const water: number[] = [];
+  for (let x = 20; x < W; x += 25) {
+    for (let y = 20; y < H; y += 25) {
+      if ([[0, 0], [30, 0], [-30, 0], [0, 30], [0, -30]].every(([dx, dy]) => isWater(x + dx, y + dy))) water.push(x, y);
+    }
+  }
+
+  return { group, water, size: { w: W, h: H } };
+}

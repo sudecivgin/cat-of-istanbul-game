@@ -1,0 +1,357 @@
+import * as THREE from 'three';
+import type { LevelDef } from '../game/levels';
+import { Game, nextTarget, getWorld } from '../game/engine';
+import { blocked } from '../game/world';
+import { mulberry } from '../game/iso';
+import { buildCity, City } from './city';
+import { materials } from './materials';
+import * as P from './props';
+
+// Everything on screen in the 3D view: sky, light, the town, the moving things and the camera.
+
+const SUN = new THREE.Vector3(-0.72, 0.17, -0.67).normalize();
+const FOG = '#f1bf9f';
+const GROUND = 0.19; // top of the street surfaces
+
+function sky() {
+  const geo = new THREE.SphereGeometry(1500, 48, 24);
+  const pos = geo.getAttribute('position');
+  const cols: number[] = [];
+  const stops: [number, THREE.Color][] = [
+    [-0.2, new THREE.Color('#e9b597')],
+    [0, new THREE.Color('#ffcb9c')],
+    [0.08, new THREE.Color('#f9ae95')],
+    [0.25, new THREE.Color('#c3a3c2')],
+    [0.55, new THREE.Color('#7f90c8')],
+    [1, new THREE.Color('#5b70b0')],
+  ];
+  const glow = new THREE.Color('#fff2cc');
+  const d = new THREE.Vector3();
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    d.fromBufferAttribute(pos, i).normalize();
+    const e = d.y;
+    let k = 0;
+    while (k < stops.length - 2 && e > stops[k + 1][0]) k++;
+    const [e0, c0] = stops[k], [e1, c1] = stops[k + 1];
+    c.copy(c0).lerp(c1, Math.max(0, Math.min(1, (e - e0) / (e1 - e0))));
+    const s = Math.max(0, d.dot(SUN));
+    c.lerp(glow, Math.min(1, Math.pow(s, 10) * 0.8 + Math.pow(s, 400) * 1.5));
+    cols.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  m.renderOrder = -2;
+  return m;
+}
+
+function skyline() {
+  const geo = new THREE.CylinderGeometry(950, 950, 150, 64, 1, true);
+  const mat = materials().skyline as THREE.MeshBasicMaterial;
+  mat.map!.repeat.set(3, 1);
+  const m = new THREE.Mesh(geo, mat);
+  m.position.y = 55;
+  m.renderOrder = -1;
+  return m;
+}
+
+const cities = new Map<string, City>();
+function cityFor(level: LevelDef) {
+  let c = cities.get(level.id);
+  if (!c) {
+    cities.clear(); // keep only one district in memory
+    c = buildCity(level, getWorld(level));
+    cities.set(level.id, c);
+  }
+  return c;
+}
+
+export interface CamState { yaw: number; pitch: number; dist: number; lastDrag: number }
+
+export class Stage {
+  scene = new THREE.Scene();
+  camera: THREE.PerspectiveCamera;
+  city: City;
+  cam: CamState = { yaw: 0, pitch: 0.32, dist: 6.2, lastDrag: -10 };
+  // fixed camera for screenshots: [x, y, z, lookX, lookY, lookZ]
+  debugCam: number[] | null = null;
+  zoom = 1;
+  private skyMesh = sky();
+  private skylineMesh = skyline();
+  private cat!: P.Animal;
+  private dogs: { a: P.Animal; px: number; py: number; h: number; alert: THREE.Mesh }[] = [];
+  private kittens: { a: P.Animal; px: number; py: number; h: number }[] = [];
+  private friends: { root: THREE.Group; marker: THREE.Object3D; h: number }[] = [];
+  private fish: ReturnType<typeof P.makeFish>[] = [];
+  private cars: THREE.Group[] = [];
+  private nest: THREE.Group | null = null;
+  private beacon = P.makeBeacon();
+  private ferries: { g: THREE.Group; ax: number; az: number; bx: number; bz: number; t: number; speed: number }[] = [];
+  private gulls: { g: ReturnType<typeof P.makeGull>; r: number; a: number; y: number; s: number }[] = [];
+  private dynamic = new THREE.Group();
+  private game: Game | null = null;
+  private dist = 6.2;
+
+  constructor(level: LevelDef, aspect: number) {
+    const s = this.scene;
+    s.background = new THREE.Color(FOG);
+    s.fog = new THREE.Fog(FOG, 70, 340);
+    this.camera = new THREE.PerspectiveCamera(aspect < 1 ? 68 : 52, aspect, 0.5, 2200);
+    s.add(this.skyMesh, this.skylineMesh);
+    s.add(new THREE.HemisphereLight('#ffe3c6', '#8c7a68', 2.3));
+    const sun = new THREE.DirectionalLight('#ffc994', 2.7);
+    sun.position.copy(SUN).multiplyScalar(100);
+    s.add(sun);
+    this.city = cityFor(level);
+    s.add(this.city.group);
+    s.add(this.dynamic);
+  }
+
+  // Creates the meshes for one run of the level.
+  setGame(g: Game) {
+    this.game = g;
+    this.dynamic.clear();
+    const add = (o: THREE.Object3D) => {
+      this.dynamic.add(o);
+      return o;
+    };
+    this.cat = P.makeCat(g.cat.skin, 1.7);
+    add(this.cat.root);
+    this.dogs = g.dogs.map((d) => {
+      const a = P.makeDog();
+      add(a.root);
+      const alert = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), P.lambert('#ff4b3a', '#8a1a10'));
+      alert.position.set(0.3, 1.25, 0);
+      a.root.add(alert);
+      return { a, px: d.x, py: d.y, h: 0, alert };
+    });
+    this.kittens = g.kittens.map((k) => {
+      const a = P.makeCat(k.skin, 1.05);
+      add(a.root);
+      return { a, px: k.x, py: k.y, h: Math.random() * 6 };
+    });
+    this.friends = g.friends.map((f) => {
+      const p = P.makePerson(f.type);
+      add(p.root);
+      p.root.position.set(f.x, GROUND, f.y);
+      return { ...p, h: Math.random() * 6 };
+    });
+    this.fish = g.fish.map((f) => {
+      const o = P.makeFish();
+      add(o.root);
+      o.root.position.set(f.x, GROUND, f.y);
+      return o;
+    });
+    this.cars = g.cars.map((c) => add(P.makeCar(c.color)) as THREE.Group);
+    this.nest = g.nest ? (add(P.makeNest()) as THREE.Group) : null;
+    if (this.nest && g.nest) this.nest.position.set(g.nest.x, GROUND, g.nest.y);
+    add(this.beacon);
+
+    // ferries go back and forth between two far apart points of open water
+    this.ferries = [];
+    const w = this.city.water;
+    const rnd = mulberry(g.level.seed + 5);
+    if (w.length >= 4) {
+      const pairs: [number, number, number, number, number][] = [];
+      for (let i = 0; i < 200; i++) {
+        const a = Math.floor(rnd() * (w.length / 2)) * 2, b = Math.floor(rnd() * (w.length / 2)) * 2;
+        const d = Math.hypot(w[a] - w[b], w[a + 1] - w[b + 1]);
+        if (d > 150) pairs.push([w[a], w[a + 1], w[b], w[b + 1], d]);
+      }
+      pairs.sort((p, q) => q[4] - p[4]);
+      for (const p of pairs.slice(0, 2)) {
+        const f = P.makeFerry();
+        add(f);
+        this.ferries.push({ g: f, ax: p[0], az: p[1], bx: p[2], bz: p[3], t: rnd(), speed: 5 / p[4] });
+      }
+    }
+    this.gulls = Array.from({ length: 7 }, () => {
+      const gl = P.makeGull();
+      add(gl.root);
+      return { g: gl, r: 10 + rnd() * 30, a: rnd() * 6.28, y: 14 + rnd() * 18, s: (0.15 + rnd() * 0.2) * (rnd() < 0.5 ? 1 : -1) };
+    });
+
+    // start looking toward the first goal
+    const t = nextTarget(g);
+    this.cam.yaw = t ? Math.atan2(t.y - g.cat.y, t.x - g.cat.x) : 0;
+    g.cat.heading = this.cam.yaw;
+    this.dist = this.cam.dist;
+  }
+
+  // Joystick (x right, y down on screen) to a world direction relative to the camera.
+  stickToWorld(dx: number, dy: number): [number, number] {
+    const f = [Math.cos(this.cam.yaw), Math.sin(this.cam.yaw)];
+    const r = [-Math.sin(this.cam.yaw), Math.cos(this.cam.yaw)];
+    return [f[0] * -dy + r[0] * dx, f[1] * -dy + r[1] * dx];
+  }
+
+  drag(dx: number, dy: number, t: number) {
+    this.cam.yaw += dx * 0.008;
+    this.cam.pitch = Math.max(0.08, Math.min(1.1, this.cam.pitch + dy * 0.005));
+    this.cam.lastDrag = t;
+  }
+
+  update(dt: number, t: number, stick: { dx: number; dy: number }) {
+    const g = this.game;
+    if (!g) return;
+    const c = g.cat;
+
+    // cat
+    this.cat.root.position.set(c.x, GROUND, c.y);
+    this.cat.root.rotation.y = -c.heading;
+    P.animate(this.cat, c.phase * 1.1, Math.min(1, c.speed / 6), t);
+    this.cat.root.visible = c.inv <= 0 || Math.floor(t * 12) % 2 === 0;
+
+    // dogs
+    g.dogs.forEach((d, i) => {
+      const o = this.dogs[i];
+      const mx = d.x - o.px, my = d.y - o.py;
+      const moving = Math.hypot(mx, my) > 0.002;
+      if (moving) o.h = Math.atan2(my, mx);
+      o.px = d.x;
+      o.py = d.y;
+      o.a.root.position.set(d.x, GROUND, d.y);
+      o.a.root.rotation.y = -o.h;
+      P.lieDown(o.a, d.st === 'sleep');
+      P.animate(o.a, d.phase, moving ? (d.st === 'chase' ? 1 : 0.6) : 0, t + i);
+      o.alert.visible = d.st === 'chase';
+      o.alert.rotation.y = t * 4;
+    });
+
+    // kittens
+    g.kittens.forEach((k, i) => {
+      const o = this.kittens[i];
+      const mx = k.x - o.px, my = k.y - o.py;
+      const moving = Math.hypot(mx, my) > 0.002;
+      if (moving) o.h = Math.atan2(my, mx);
+      o.px = k.x;
+      o.py = k.y;
+      o.a.root.position.set(k.x, GROUND + (k.state === 'wait' ? Math.abs(Math.sin(t * 3 + i)) * 0.15 : 0), k.y);
+      o.a.root.rotation.y = -o.h;
+      P.animate(o.a, k.phase * 1.4, moving ? 1 : 0, t + i * 2);
+    });
+
+    // neighbours turn toward the cat
+    g.friends.forEach((f, i) => {
+      const o = this.friends[i];
+      const want = Math.atan2(c.y - f.y, c.x - f.x);
+      if (Math.hypot(c.x - f.x, c.y - f.y) < 12) {
+        let dh = want - o.h;
+        dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+        o.h += dh * Math.min(1, dt * 3);
+      }
+      o.root.rotation.y = -o.h;
+      o.marker.visible = !f.done;
+      o.marker.position.y = 2.15 + Math.sin(t * 3 + i) * 0.08;
+      o.marker.rotation.y = t * 2;
+      o.marker.scale.setScalar(1 + f.prog * 0.8);
+    });
+
+    g.fish.forEach((f, i) => {
+      const o = this.fish[i];
+      o.root.visible = !f.got;
+      o.fish.position.y = 0.6 + Math.sin(t * 2.5 + f.bob) * 0.12;
+      o.fish.rotation.y = t * 1.6 + f.bob;
+      o.ring.scale.setScalar(1 + Math.sin(t * 3 + f.bob) * 0.08);
+    });
+
+    g.cars.forEach((car, i) => {
+      const o = this.cars[i];
+      o.position.set(car.x, GROUND, car.y);
+      o.rotation.y = -Math.atan2(car.hy, car.hx);
+    });
+
+    const tg = nextTarget(g);
+    this.beacon.visible = !!tg && !g.over;
+    if (tg) this.beacon.position.set(tg.x, 0, tg.y);
+
+    for (const f of this.ferries) {
+      f.t += dt * f.speed;
+      const k = (Math.sin(f.t * Math.PI) + 1) / 2;
+      const x = f.ax + (f.bx - f.ax) * k, z = f.az + (f.bz - f.az) * k;
+      const dir = Math.cos(f.t * Math.PI) >= 0 ? 1 : -1;
+      f.g.position.set(x, Math.sin(t * 0.8) * 0.08, z);
+      f.g.rotation.y = -Math.atan2((f.bz - f.az) * dir, (f.bx - f.ax) * dir);
+    }
+    for (const gl of this.gulls) {
+      gl.a += dt * gl.s;
+      gl.g.root.position.set(c.x + Math.cos(gl.a) * gl.r, gl.y + Math.sin(t + gl.r) * 1.5, c.y + Math.sin(gl.a) * gl.r);
+      gl.g.root.rotation.y = -(gl.a + (gl.s > 0 ? Math.PI / 2 : -Math.PI / 2));
+      gl.g.root.rotation.x = gl.s > 0 ? -0.25 : 0.25;
+      const flap = Math.sin(t * 7 + gl.r) * 0.5;
+      gl.g.wings[0].rotation.x = -flap;
+      gl.g.wings[1].rotation.x = flap;
+    }
+
+    // camera: behind the cat, drifting around to where it walks
+    if (c.moving && t - this.cam.lastDrag > 1.2) {
+      const fwd = Math.max(0, -stick.dy);
+      let dh = c.heading - this.cam.yaw;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      this.cam.yaw += dh * Math.min(1, dt * 1.6 * fwd);
+    }
+    const want = this.cam.dist * this.zoom;
+    // pull in when a building is in the way
+    const back = [-Math.cos(this.cam.yaw), -Math.sin(this.cam.yaw)];
+    let free = want;
+    const w = g.world;
+    for (let s = 0.8; s < want * Math.cos(this.cam.pitch); s += 0.4) {
+      if (blocked(w, c.x + back[0] * s, c.y + back[1] * s) && !this.isWaterAt(c.x + back[0] * s, c.y + back[1] * s)) {
+        free = Math.max(2.6, s - 0.4) / Math.cos(this.cam.pitch);
+        break;
+      }
+    }
+    this.dist += (Math.min(want, free) - this.dist) * Math.min(1, dt * (free < this.dist ? 12 : 3));
+    const d = this.dist;
+    const shake = g.shake > 0 ? Math.sin(t * 60) * g.shake * 0.25 : 0;
+    const tx = c.x, ty = 0.75, tz = c.y;
+    this.camera.position.set(
+      tx + back[0] * d * Math.cos(this.cam.pitch) + shake,
+      ty + d * Math.sin(this.cam.pitch) + 0.6,
+      tz + back[1] * d * Math.cos(this.cam.pitch),
+    );
+    // look a little past the cat so the street ahead and the sky fill the screen
+    const ahead = 3.5 * (1 - Math.min(1, (this.cam.pitch - 0.2) * 1.4));
+    this.camera.lookAt(tx - back[0] * ahead, ty + 0.9, tz - back[1] * ahead);
+    if (this.debugCam) {
+      const [x, y, z, lx, ly, lz] = this.debugCam;
+      this.camera.position.set(x, y, z);
+      this.camera.lookAt(lx, ly, lz);
+    }
+    this.skyMesh.position.copy(this.camera.position);
+    this.skylineMesh.position.set(this.camera.position.x, 55, this.camera.position.z);
+  }
+
+  private waterCache = new Map<number, boolean>();
+  private isWaterAt(x: number, y: number) {
+    const key = Math.floor(y) * 100000 + Math.floor(x);
+    let v = this.waterCache.get(key);
+    if (v === undefined) {
+      const data = this.game!.world.data;
+      const { size, cols, rows, cells } = data.ground;
+      const ci = Math.min(rows - 1, Math.max(0, Math.floor(y / size))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / size)));
+      const polys = cells[ci]?.water ?? [];
+      v = polys.some((rings) => pointIn(x, y, rings[0]));
+      this.waterCache.set(key, v);
+    }
+    return v;
+  }
+
+  // Direction to the next goal relative to where the camera looks: 0 = straight ahead, radians clockwise.
+  targetBearing() {
+    const g = this.game;
+    const tg = g && nextTarget(g);
+    if (!g || !tg) return null;
+    const a = Math.atan2(tg.y - g.cat.y, tg.x - g.cat.x) - this.cam.yaw;
+    return { angle: Math.atan2(Math.sin(a), Math.cos(a)), dist: Math.hypot(tg.y - g.cat.y, tg.x - g.cat.x), label: tg.label };
+  }
+}
+
+function pointIn(x: number, y: number, r: number[]) {
+  let c = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const yi = r[i + 1], yj = r[j + 1];
+    if (yi > y !== yj > y && x < ((r[j] - r[i]) * (y - yi)) / (yj - yi) + r[i]) c = !c;
+  }
+  return c;
+}

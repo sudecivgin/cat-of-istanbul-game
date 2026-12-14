@@ -9,7 +9,8 @@ import { LEVELS, rankOf } from './src/game/levels';
 import { Progress, EMPTY, loadProgress, saveProgress } from './src/store';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { DistrictsScreen } from './src/screens/DistrictsScreen';
-import { GameScreen, Outcome } from './src/screens/GameScreen';
+import type { Outcome } from './src/screens/GameScreen';
+import { Game3DScreen } from './src/screens/Game3DScreen';
 import { COLORS } from './src/ui/theme';
 
 type Screen = { name: 'home' } | { name: 'districts' } | { name: 'game'; level: number };
@@ -58,7 +59,7 @@ export default function App() {
         <DistrictsScreen progress={progress} onBack={() => setScreen({ name: 'home' })} onPick={(level) => setScreen({ name: 'game', level })} />
       )}
       {screen.name === 'game' && (
-        <GameScreen
+        <Game3DScreen
           key={screen.level}
           level={LEVELS[screen.level]}
           rank={rankOf(progress.xp)}

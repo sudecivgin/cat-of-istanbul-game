@@ -4,7 +4,8 @@ import {
   World, Spot, buildWorld, free, pointAt, findPlace, nearestSpot, findPath, latLonToWorld, reachable,
 } from './world';
 
-export interface Input { dx: number; dy: number; sprint: boolean }
+// dx/dy are a screen direction for the 2D view, or a world direction (x east, y south) when world is set.
+export interface Input { dx: number; dy: number; sprint: boolean; world?: boolean }
 
 export type FriendType = 'teyze' | 'simitci' | 'balikci' | 'amca' | 'cocuk';
 const LINES: Record<FriendType, string[]> = {
@@ -16,7 +17,7 @@ const LINES: Record<FriendType, string[]> = {
 };
 
 export interface Cat {
-  x: number; y: number; face: 1 | -1; phase: number; moving: boolean; inv: number;
+  x: number; y: number; face: 1 | -1; heading: number; phase: number; moving: boolean; inv: number;
   lives: number; maxLives: number; stamina: number; sprinting: boolean; speed: number; skin: CatSkin;
 }
 export interface Fish { x: number; y: number; got: boolean; bob: number }
@@ -127,7 +128,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   const skin = CATS.find((c) => c.id === skinId) ?? CATS[0];
   return {
     level, world, rank, t: 0, over: null,
-    cat: { x: start.x, y: start.y, face: 1, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin },
+    cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin },
     fish, friends, landmarks, kittens, nest: nestSpot ? { x: nestSpot.x, y: nestSpot.y } : null, dogs, cars,
     score: 0, hits: 0,
     counts: { fish: 0, friend: 0, landmark: 0, kitten: 0 },
@@ -205,9 +206,19 @@ export function update(g: Game, dt: number, input: Input) {
   c.speed = mag > 0.12 ? (c.sprinting ? 10 : 6) * (1 + 0.03 * g.rank) * mag : 0;
   c.moving = c.speed > 0;
   if (c.moving) {
-    const [wx, wy] = screenToWorldDir(input.dx, input.dy);
-    move(w, c, wx * c.speed, wy * c.speed, dt, 0.55);
+    let wx: number, wy: number;
+    if (input.world) {
+      const l = Math.hypot(input.dx, input.dy) || 1;
+      wx = input.dx / l;
+      wy = input.dy / l;
+    } else [wx, wy] = screenToWorldDir(input.dx, input.dy);
+    move(w, c, wx * c.speed, wy * c.speed, dt, input.world ? 0.4 : 0.55);
     if (Math.abs(input.dx) > 0.12) c.face = input.dx > 0 ? 1 : -1;
+    // turn smoothly toward the walking direction
+    const want = Math.atan2(wy, wx);
+    let dh = want - c.heading;
+    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    c.heading += dh * Math.min(1, dt * 12);
     c.phase += dt * c.speed * 1.7;
   }
 
