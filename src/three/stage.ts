@@ -81,10 +81,10 @@ export class Stage {
   private cat!: P.Animal;
   private dogs: { a: P.Animal; px: number; py: number; h: number; alert: THREE.Mesh }[] = [];
   private kittens: { a: P.Animal; px: number; py: number; h: number }[] = [];
-  private friends: { root: THREE.Group; marker: THREE.Object3D; h: number }[] = [];
+  private friends: (P.Person & { h: number })[] = [];
   private fish: ReturnType<typeof P.makeFish>[] = [];
   private cars: THREE.Group[] = [];
-  private npcs: { root: THREE.Group; marker: THREE.Object3D; h: number }[] = [];
+  private npcs: (P.Person & { h: number })[] = [];
   private ribbon: THREE.Group | null = null;
   private nest: THREE.Group | null = null;
   private beacon = P.makeBeacon();
@@ -256,6 +256,7 @@ export class Stage {
         o.h += dh * Math.min(1, dt * 3);
       }
       o.root.rotation.y = -o.h;
+      P.idle(o, t + i * 1.7, f.prog > 0 && !f.done);
       o.marker.visible = !f.done;
       o.marker.position.y = 2.15 + Math.sin(t * 3 + i) * 0.08;
       o.marker.rotation.y = t * 2;
@@ -287,6 +288,7 @@ export class Stage {
         o.h += dh * Math.min(1, dt * 3);
       }
       o.root.rotation.y = -o.h;
+      P.idle(o, t + i * 2.3, Math.hypot(c.x - n.x, c.y - n.y) < 4);
       o.marker.visible = !!step && (step.kind === 'talk' || step.kind === 'deliver') && step.npc?.name === n.name;
       o.marker.position.y = 2.15 + Math.sin(t * 3 + i) * 0.08;
       o.marker.rotation.y = t * 2;

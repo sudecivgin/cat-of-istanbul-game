@@ -157,44 +157,153 @@ export function lieDown(a: Animal, on: boolean) {
   for (const l of a.legs) l.visible = !on;
 }
 
-const CLOTHES: Record<FriendType, { top: string; bottom: string; hat?: string; s: number }> = {
-  teyze: { top: '#8e3b5a', bottom: '#3d3a52', hat: '#e3b23c', s: 1 },
-  simitci: { top: '#f1ede4', bottom: '#4a4a52', s: 1 },
-  balikci: { top: '#2f4f7a', bottom: '#2a2a30', hat: '#1f2a3a', s: 1 },
-  amca: { top: '#7a5a3a', bottom: '#3a3a40', hat: '#5a5a5e', s: 1.02 },
-  cocuk: { top: '#e0563b', bottom: '#3b6fb6', s: 0.66 },
+// ---- people
+
+const lathes = new Map<string, THREE.BufferGeometry>();
+// A body part turned from a profile of [radius, height] points.
+function lathe(key: string, prof: [number, number][], seg = 16) {
+  let g = lathes.get(key);
+  if (!g) {
+    g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+    lathes.set(key, g);
+  }
+  return g;
+}
+const TAPER = new THREE.CylinderGeometry(0.8, 1, 1, 10); // a limb, thinner at the top
+const HALF = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+
+interface Look {
+  top: string; bottom: string; skin: string; hair: string; shoes: string;
+  skirt?: boolean; scarf?: string; cap?: 'flat' | 'beanie'; beard?: string; moustache?: string;
+  vest?: string; apron?: string; bag?: string; backpack?: string; rod?: boolean; tray?: boolean; cane?: boolean;
+  scale: number; head: number; // head is made larger for children
+}
+
+const LOOKS: Record<FriendType, Look> = {
+  teyze: { top: '#7b4a63', bottom: '#3b3a4d', skin: '#e3b59a', hair: '#5a4034', shoes: '#2b2522', skirt: true, scarf: '#7f8fb5', bag: '#6b3f2a', scale: 0.98, head: 1 },
+  simitci: { top: '#f1ede4', bottom: '#3d3d45', skin: '#d6a07c', hair: '#2f241e', shoes: '#2a2a2a', vest: '#5a6b4a', apron: '#e9e2d0', moustache: '#2f241e', tray: true, scale: 1.02, head: 1 },
+  balikci: { top: '#2e4a6e', bottom: '#2c2c31', skin: '#c98f6c', hair: '#8a8580', shoes: '#3a2c22', cap: 'beanie', beard: '#9a958e', rod: true, scale: 1.03, head: 1 },
+  amca: { top: '#e7e1d4', bottom: '#4a4a50', skin: '#dba989', hair: '#c9c5bd', shoes: '#2a2420', cap: 'flat', vest: '#6e5038', moustache: '#d8d4cc', cane: true, scale: 1, head: 1 },
+  cocuk: { top: '#2f4e86', bottom: '#5a5d66', skin: '#efc3a3', hair: '#3b2a1f', shoes: '#e9e6df', backpack: '#c9443a', scale: 0.64, head: 1.22 },
 };
 
-export function makePerson(type: FriendType) {
+export interface Person {
+  root: THREE.Group;
+  marker: THREE.Object3D;
+  body: THREE.Group; // breathes
+  head: THREE.Group; // looks around
+  arms: THREE.Group[];
+}
+
+// A person about 1.7 m tall, facing +x.
+export function makePerson(type: FriendType): Person {
+  const L = LOOKS[type];
   const root = new THREE.Group();
-  const c = CLOTHES[type];
-  const skin = '#e2b08c';
-  for (const s of [1, -1]) part(CYL, c.bottom, 0, 0.42, 0.1 * s, 0.075, 0.84, 0.075, root);
-  if (type === 'teyze') part(new THREE.ConeGeometry(1, 1, 10), c.bottom, 0, 0.55, 0, 0.32, 0.9, 0.32, root);
-  part(CYL, c.top, 0, 1.12, 0, 0.21, 0.6, 0.17, root);
-  part(SPHERE, c.top, 0, 1.42, 0, 0.22, 0.1, 0.18, root);
-  for (const s of [1, -1]) part(CYL, c.top, 0.02, 1.12, 0.25 * s, 0.055, 0.56, 0.055, root, 0.12 * s, 0, 0);
-  part(SPHERE, skin, 0, 1.64, 0, 0.12, 0.14, 0.12, root);
-  if (type === 'teyze') part(SPHERE, c.hat!, -0.01, 1.67, 0, 0.14, 0.15, 0.135, root);
-  else part(SPHERE, '#3a2a20', -0.02, 1.7, 0, 0.12, 0.1, 0.12, root);
-  if (type === 'balikci' || type === 'amca') {
-    part(CYL, c.hat!, 0, 1.76, 0, 0.13, 0.06, 0.13, root);
-    part(BOX, c.hat!, 0.1, 1.74, 0, 0.1, 0.02, 0.18, root);
+  const body = new THREE.Group();
+  root.add(body);
+
+  // legs and shoes
+  for (const z of [0.085, -0.085]) {
+    if (!L.skirt) part(TAPER, L.bottom, 0, 0.47, z, 0.075, 0.86, 0.075, body, 0, 0, Math.PI);
+    else part(CYL, '#4a3c3a', 0, 0.12, z * 0.8, 0.04, 0.16, 0.04, body);
+    part(SPHERE, L.shoes, 0.045, 0.045, z, 0.125, 0.055, 0.065, body);
   }
-  if (type === 'simitci') {
-    part(CYL, '#8a6a48', 0, 1.82, 0, 0.36, 0.04, 0.36, root);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      part(TORUS, '#c98a3e', Math.cos(a) * 0.2, 1.86, Math.sin(a) * 0.2, 0.08, 0.08, 0.08, root, Math.PI / 2, 0, 0);
+  // hips and torso: narrow waist, fuller chest, sloping shoulders
+  part(lathe('hips', [[0.001, 0.84], [0.15, 0.85], [0.165, 0.95], [0.14, 1.04]]), L.bottom, 0, 0, 0, 0.75, 1, 1, body);
+  if (L.skirt) part(lathe('skirt', [[0.15, 1.02], [0.18, 0.85], [0.24, 0.5], [0.27, 0.15], [0.001, 0.15]]), L.bottom, 0, 0, 0, 0.92, 1, 1, body);
+  part(lathe('torso', [[0.14, 1.0], [0.135, 1.08], [0.165, 1.22], [0.175, 1.33], [0.15, 1.42], [0.07, 1.47], [0.001, 1.48]]), L.top, 0, 0, 0, 0.72, 1, 1, body);
+  if (L.vest) part(lathe('vest', [[0.15, 1.02], [0.145, 1.1], [0.172, 1.22], [0.18, 1.32], [0.12, 1.41]]), L.vest, 0, 0, 0, 0.74, 1, 1.02, body);
+  if (L.apron) part(BOX, L.apron, 0.11, 0.86, 0, 0.02, 0.36, 0.24, body);
+  if (L.backpack) part(BOX, L.backpack, -0.17, 1.2, 0, 0.13, 0.3, 0.26, body);
+
+  // arms: shoulder and elbow joints so they hang and bend naturally
+  const arms: THREE.Group[] = [];
+  for (const sgn of [1, -1]) {
+    const sh = new THREE.Group();
+    sh.position.set(0, 1.39, 0.19 * sgn);
+    sh.rotation.x = -0.1 * sgn;
+    body.add(sh);
+    part(SPHERE, L.top, 0, -0.02, 0, 0.052, 0.05, 0.052, sh);
+    part(TAPER, L.top, 0, -0.15, 0, 0.055, 0.3, 0.055, sh, 0, 0, Math.PI);
+    const el = new THREE.Group();
+    el.position.y = -0.3;
+    el.rotation.z = 0.25;
+    sh.add(el);
+    part(TAPER, L.top, 0, -0.13, 0, 0.045, 0.27, 0.045, el, 0, 0, Math.PI);
+    part(SPHERE, L.skin, 0, -0.3, 0, 0.045, 0.06, 0.035, el);
+    arms.push(sh);
+    if (sgn < 0 && L.bag) part(BOX, L.bag, 0.02, -0.42, 0.03, 0.22, 0.17, 0.08, el);
+    if (sgn > 0 && L.cane) part(CYL, '#4a3424', 0.03, -0.62, 0, 0.012, 0.72, 0.012, el);
+    if (sgn < 0 && L.rod) {
+      // a fish bucket
+      part(new THREE.CylinderGeometry(1, 0.85, 1, 14, 1, true), '#9aa3ab', 0, -0.47, 0, 0.13, 0.22, 0.13, el);
+      part(CYL, '#6f777e', 0, -0.57, 0, 0.11, 0.01, 0.11, el);
+      part(TORUS, '#6f777e', 0, -0.33, 0, 0.12, 0.12, 0.05, el, 0, Math.PI / 2, 0);
+      part(SPHERE, '#b9cfd9', 0, -0.37, 0.03, 0.08, 0.025, 0.035, el, 0.4, 0, 0);
     }
   }
-  if (type === 'balikci') part(CYL, '#6b5a40', 0.35, 1.5, 0.25, 0.015, 2.4, 0.015, root, 0, 0, -0.5);
-  const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), lambert('#ff7aa2', '#7a1d3a'));
+
+  // neck and head
+  part(CYL, L.skin, 0, 1.5, 0, 0.048, 0.1, 0.048, body);
+  const head = new THREE.Group();
+  head.position.y = 1.62;
+  body.add(head);
+  const H = L.head;
+  head.scale.setScalar(H);
+  part(SPHERE, L.skin, 0, 0, 0, 0.095, 0.115, 0.088, head);
+  part(SPHERE, L.skin, 0.03, -0.055, 0, 0.065, 0.055, 0.065, head); // jaw
+  part(SPHERE, L.skin, 0.095, 0.0, 0, 0.018, 0.026, 0.016, head); // nose
+  for (const z of [0.034, -0.034]) {
+    part(SPHERE, '#ffffff', 0.078, 0.025, z, 0.012, 0.011, 0.016, head);
+    part(SPHERE, '#2a1d16', 0.086, 0.025, z, 0.007, 0.009, 0.009, head);
+    part(BOX, L.hair, 0.084, 0.052, z, 0.008, 0.008, 0.032, head, 0, 0, z > 0 ? 0.1 : -0.1); // eyebrows
+    part(SPHERE, L.skin, 0, 0.005, z * 2.75, 0.02, 0.03, 0.015, head); // ears
+  }
+  part(BOX, '#a5524a', 0.085, -0.045, 0, 0.008, 0.008, 0.04, head); // mouth
+  if (L.moustache) part(BOX, L.moustache, 0.092, -0.028, 0, 0.014, 0.016, 0.06, head);
+  if (L.beard) part(SPHERE, L.beard, 0.045, -0.07, 0, 0.062, 0.06, 0.078, head);
+
+  if (L.scarf) {
+    // a headscarf framing the face and falling onto the shoulders
+    const scarf = new THREE.SphereGeometry(1, 18, 12, Math.PI + 0.75, Math.PI * 2 - 1.5, 0, Math.PI * 0.8);
+    part(scarf, L.scarf, -0.008, 0.012, 0, 0.11, 0.13, 0.104, head, 0, 0, 0);
+    part(HALF, L.scarf, -0.004, 0.035, 0, 0.108, 0.1, 0.103, head); // over the forehead
+    part(TORUS, '#5f6f95', 0.0, -0.075, 0, 0.09, 0.09, 0.06, head, Math.PI / 2, 0, 0); // knot under the chin
+    part(lathe('drape', [[0.06, 1.55], [0.13, 1.46], [0.2, 1.38], [0.001, 1.38]]), L.scarf, 0, 0, 0, 0.8, 1, 1, body);
+  } else {
+    // hair: a cap over the top and back of the head
+    part(new THREE.SphereGeometry(1, 16, 10, Math.PI * 0.2, Math.PI * 1.6, 0, Math.PI * 0.55), L.hair, -0.006, 0.012, 0, 0.1, 0.122, 0.094, head, 0, Math.PI, 0);
+    part(HALF, L.hair, -0.008, 0.03, 0, 0.1, 0.095, 0.094, head, 0, 0, 0.12); // top, with a hairline above the forehead
+  }
+  if (L.cap === 'flat') {
+    part(HALF, '#5d5a55', -0.005, 0.06, 0, 0.105, 0.05, 0.1, head);
+    part(CYL, '#5d5a55', 0.08, 0.065, 0, 0.06, 0.012, 0.085, head, 0, 0, -0.15);
+  }
+  if (L.cap === 'beanie') part(HALF, '#3a3f47', 0, 0.035, 0, 0.104, 0.1, 0.097, head);
+  if (L.tray) {
+    part(CYL, '#8a6a48', 0, 0.2, 0, 0.32, 0.025, 0.32, head);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      part(TORUS, '#c98a3e', Math.cos(a) * 0.19, 0.235, Math.sin(a) * 0.19, 0.075, 0.075, 0.075, head, Math.PI / 2, 0, 0);
+    }
+  }
+
+  const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), lambert('#ff7aa2', '#7a1d3a'));
   marker.position.y = 2.15;
   root.add(marker);
-  shadow(root, 0.8, 0.8);
-  root.scale.setScalar(c.s * 1.08);
-  return { root, marker };
+  shadow(root, 0.75, 0.75);
+  root.scale.setScalar(L.scale * 1.05);
+  return { root, marker, body, head, arms };
+}
+
+// Standing still: breathing, a little weight shift and small hand movements.
+export function idle(p: Person, t: number, talking: boolean) {
+  p.body.scale.y = 1 + Math.sin(t * 1.8) * 0.006;
+  p.body.rotation.x = Math.sin(t * 0.6) * 0.015;
+  p.head.rotation.z = Math.sin(t * 0.9) * 0.05 + (talking ? Math.sin(t * 5) * 0.04 : 0);
+  p.head.rotation.y = Math.sin(t * 0.37) * 0.12;
+  p.arms[0].rotation.z = talking ? 0.5 + Math.sin(t * 3) * 0.25 : Math.sin(t * 1.1) * 0.04;
+  p.arms[1].rotation.z = Math.sin(t * 1.3 + 1) * 0.04;
 }
 
 export function makeFish() {
