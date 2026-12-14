@@ -104,6 +104,7 @@ export function drawDog(c: SkCanvas, phase: number, sleeping: boolean) {
 
 const OUTFIT: Record<FriendType, { body: string; extra: string }> = {
   teyze: { body: '#7b4f9e', extra: '#c23b5a' },
+  abla: { body: '#d98b3a', extra: '#3e5f8f' },
   simitci: { body: '#e8e3d8', extra: '#8a5a2b' },
   balikci: { body: '#2f6690', extra: '#f2c14e' },
   amca: { body: '#6c757d', extra: '#3d3d3d' },

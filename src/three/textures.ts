@@ -255,3 +255,130 @@ export function blobTexture() {
   t.colorSpace = THREE.NoColorSpace;
   return t;
 }
+
+// ---- faces
+
+export interface FaceLook {
+  skin: string; iris: string; brow: string; lips: string;
+  lashes?: boolean; // longer lashes and a darker lid line
+  blush?: number; // 0..1
+  child?: boolean; // bigger eyes
+  lines?: boolean; // a few soft lines for older people
+}
+
+// A face painted for the front of the egg-shaped head in props.ts.
+// u runs across the face from the person's right to left as seen from the front, v from chin (0) to crown (1).
+export function faceTexture(f: FaceLook) {
+  const N = 128;
+  const img = new Img(N, N);
+  const skin = hex(f.skin);
+  const shadowC = mix(skin, [96, 52, 40], 0.3);
+  // u, v in 0..1; features placed in face proportions (see props.ts for the mapping)
+  type Layer = { col: RGB; a: number; inside: (u: number, v: number) => boolean };
+  const layers: Layer[] = [];
+  const ell = (cu: number, cv: number, ru: number, rv: number) => (u: number, v: number) => ((u - cu) / ru) ** 2 + ((v - cv) / rv) ** 2 < 1;
+  const add = (col: RGB, a: number, inside: Layer['inside']) => layers.push({ col, a, inside });
+  const eyeV = 0.545, eyeDU = 0.135;
+  const eW = f.child ? 0.062 : 0.056, eH = f.child ? 0.034 : 0.026;
+  // soft shading at the temples and under the cheekbones
+  for (const s of [-1, 1]) {
+    add(shadowC, 0.18, ell(0.5 + s * 0.42, 0.5, 0.12, 0.3));
+    add(shadowC, 0.1, ell(0.5 + s * 0.2, 0.3, 0.09, 0.06));
+  }
+  if (f.blush) for (const s of [-1, 1]) add([232, 120, 120], 0.22 * f.blush, ell(0.5 + s * 0.16, 0.42, 0.065, 0.045));
+  for (const s of [-1, 1]) {
+    const cu = 0.5 + s * eyeDU;
+    // almond eye: white, iris, pupil, highlight
+    const almond = (u: number, v: number) => {
+      const x = (u - cu) / eW;
+      if (Math.abs(x) >= 1) return false;
+      const top = eH * (1 - x * x) * (1 + 0.25 * x * s); // a little higher toward the outer corner
+      const bot = eH * 0.75 * (1 - x * x);
+      return v < eyeV + top && v > eyeV - bot;
+    };
+    add([246, 244, 240], 1, almond);
+    const ir = f.child ? 0.026 : 0.021;
+    add(hex(f.iris), 1, (u, v) => almond(u, v) && (u - cu) ** 2 + ((v - eyeV) * 1.1) ** 2 < ir * ir);
+    add([18, 12, 10], 1, (u, v) => almond(u, v) && (u - cu) ** 2 + (v - eyeV) ** 2 < (ir * 0.45) ** 2);
+    add([255, 255, 255], 0.95, ell(cu + 0.008, eyeV + 0.008, 0.0055, 0.006));
+    // upper lid line
+    const lidW = f.lashes ? 0.009 : 0.005;
+    add(f.lashes ? [30, 20, 18] : mix(skin, [40, 25, 20], 0.7), 1, (u, v) => {
+      const x = (u - cu) / eW;
+      if (Math.abs(x) > (f.lashes ? 1.12 : 1)) return false;
+      const top = eyeV + eH * (1 - Math.min(1, x * x)) * (1 + 0.25 * x * s);
+      return v >= top - 0.002 && v < top + lidW + (f.lashes ? 0.006 * Math.max(0, x * s) : 0);
+    });
+    if (f.lashes) {
+      // a few lashes sweeping up at the outer corner
+      for (let k = 0; k < 4; k++) {
+        const x0 = cu + s * eW * (0.35 + k * 0.2);
+        add([30, 20, 18], 1, (u, v) => {
+          const t = (v - (eyeV + eH * 0.55)) / 0.022;
+          if (t < 0 || t > 1) return false;
+          return Math.abs(u - (x0 + s * t * 0.012)) < 0.0035 * (1 - t * 0.6);
+        });
+      }
+    }
+    // a soft crease above the eye
+    add(shadowC, 0.35, (u, v) => {
+      const x = (u - cu) / (eW * 1.05);
+      if (Math.abs(x) > 1) return false;
+      const y = eyeV + eH * 1.9 * (1 - x * x * 0.8);
+      return Math.abs(v - y) < 0.004;
+    });
+    // eyebrows: thinner and more arched for women
+    const bw = f.lashes ? 0.008 : 0.013;
+    add(hex(f.brow), 0.95, (u, v) => {
+      const x = (u - cu) / 0.072;
+      if (x * s < -0.9 || x * s > 1.05) return false;
+      const y = eyeV + 0.085 + (f.lashes ? 0.022 : 0.012) * (1 - (x * s - 0.1) ** 2) - 0.012 * x * s;
+      return Math.abs(v - y) < bw * (1 - 0.4 * Math.max(0, x * s));
+    });
+    if (f.lines) add(shadowC, 0.4, (u, v) => {
+      const x = (u - (cu + s * eW * 1.25)) / 0.03;
+      return Math.abs(x) < 1 && Math.abs(v - (eyeV - 0.005 + x * 0.012 * s)) < 0.003;
+    });
+  }
+  // nose: shading down one side, a tip and two nostrils
+  add(shadowC, 0.22, (u, v) => v > 0.38 && v < 0.53 && u > 0.47 && u < 0.485);
+  add(shadowC, 0.35, ell(0.5, 0.37, 0.028, 0.012));
+  for (const s of [-1, 1]) add([90, 50, 45], 0.55, ell(0.5 + s * 0.016, 0.37, 0.007, 0.0045));
+  // lips: a bow-shaped upper lip and a fuller lower lip with a slight smile
+  const mV = 0.265, mW = f.lashes ? 0.06 : 0.065;
+  const lipC = hex(f.lips);
+  add(mix(lipC, [255, 255, 255], 0.0), 1, (u, v) => {
+    const x = (u - 0.5) / mW;
+    if (Math.abs(x) >= 1) return false;
+    const smile = 0.012 * x * x;
+    const top = mV + smile + 0.014 * (1 - x * x) * (1 - 0.35 * Math.exp(-((x / 0.18) ** 2)));
+    const bot = mV + smile - 0.02 * (1 - x * x);
+    return v < top && v > bot;
+  });
+  add(mix(lipC, [40, 10, 10], 0.55), 1, (u, v) => {
+    const x = (u - 0.5) / mW;
+    if (Math.abs(x) >= 1) return false;
+    return Math.abs(v - (mV + 0.012 * x * x)) < 0.0028;
+  });
+  add([255, 255, 255], 0.25, ell(0.51, mV - 0.011, 0.016, 0.0035));
+  if (f.lines) for (const s of [-1, 1]) add(shadowC, 0.35, (u, v) => {
+    const t = (v - 0.24) / 0.1;
+    return t > 0 && t < 1 && Math.abs(u - (0.5 + s * (0.085 + t * 0.03))) < 0.003;
+  });
+
+  const SS = [0.25, 0.75];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let c: RGB = [skin[0], skin[1], skin[2]];
+      for (const L of layers) {
+        let cov = 0;
+        for (const sy of SS) for (const sx of SS) if (L.inside((x + sx) / N, (y + sy) / N)) cov++;
+        if (cov) c = mix(c, L.col, (cov / 4) * L.a);
+      }
+      img.set(x, y, c);
+    }
+  }
+  const t = img.texture(false);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}

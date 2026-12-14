@@ -192,6 +192,22 @@ export class Stage {
     this.dist = this.cam.dist;
   }
 
+  // Puts one of every kind of person in a row in front of the cat; used for screenshots in tests.
+  debugLineup() {
+    const g = this.game;
+    if (!g) return;
+    const types = ['teyze', 'abla', 'cocuk', 'simitci', 'balikci', 'amca'] as const;
+    const fx = Math.cos(this.cam.yaw), fz = Math.sin(this.cam.yaw);
+    types.forEach((t, i) => {
+      const p = P.makePerson(t);
+      const side = (i - 2.5) * 0.75;
+      p.root.position.set(g.cat.x + fx * 3 - fz * side, GROUND, g.cat.y + fz * 3 + fx * side);
+      p.root.rotation.y = -(this.cam.yaw + Math.PI);
+      p.marker.visible = false;
+      this.dynamic.add(p.root);
+    });
+  }
+
   // Joystick (x right, y down on screen) to a world direction relative to the camera.
   stickToWorld(dx: number, dy: number): [number, number] {
     const f = [Math.cos(this.cam.yaw), Math.sin(this.cam.yaw)];

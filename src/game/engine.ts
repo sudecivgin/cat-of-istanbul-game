@@ -8,13 +8,14 @@ import {
 // dx/dy are a screen direction for the 2D view, or a world direction (x east, y south) when world is set.
 export interface Input { dx: number; dy: number; sprint: boolean; world?: boolean }
 
-export type FriendType = 'teyze' | 'simitci' | 'balikci' | 'amca' | 'cocuk';
+export type FriendType = 'teyze' | 'abla' | 'simitci' | 'balikci' | 'amca' | 'cocuk';
 const LINES: Record<FriendType, string[]> = {
   teyze: ['Pisi pisi, gel kuzum!', 'Aman ne tatlı şey bu!'],
   simitci: ['Al bakalım, simit kırıntısı!', 'Taze simit kokusu geldi mi?'],
   balikci: ['Bugün hamsi bol, ye ye!', 'Sana da bir istavrit!'],
   amca: ['Bizim mahallenin kedisi bu!', 'Gel bakalım aslan parçası.'],
   cocuk: ['Anne bak, kedi!', 'Pati ver, pati!'],
+  abla: ['Ay çok tatlısın! Bir fotoğraf çekebilir miyim?', 'Gel bakalım, mama var çantamda.'],
 };
 
 export interface Cat {
@@ -124,7 +125,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     return d > lo && d < hi;
   };
 
-  const types: FriendType[] = ['teyze', 'simitci', 'balikci', 'amca', 'cocuk'];
+  const types: FriendType[] = ['abla', 'teyze', 'simitci', 'balikci', 'amca', 'cocuk', 'abla'];
   const friends: Friend[] = Array.from({ length: level.friend }, (_, i) => {
     const s = take(i === 0 ? near(20, 70) : undefined, 30);
     return { x: s.x, y: s.y, type: types[Math.floor(rnd() * types.length)], prog: 0, done: false, face: rnd() < 0.5 ? 1 : -1 };
