@@ -9,7 +9,7 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 | Semt | Dosya |
 |---|---|
 | Balat | `data/osm/balat.osm` |
-| Cihangir | (yakında) |
+| Cihangir | `data/osm/cihangir.osm` |
 | Kadıköy | `data/osm/kadikoy.osm` |
 | Üsküdar | `data/osm/uskudar.osm` |
 | Sultanahmet | `data/osm/sultanahmet.osm` |
