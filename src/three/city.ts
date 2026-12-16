@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
-import { World, latLonToWorld, blocked } from '../game/world';
+import { World, latLonToWorld, blocked, heightAt, CURB } from '../game/world';
+import { furnitureOf, HALF } from '../game/furniture';
+import { GRAFFITI_CELLS } from './textures';
 import { mulberry } from '../game/iso';
 import { Buf, RGB, V3, rgb, scale, mixRGB, proto, mat } from './geom';
 import { materials, Materials } from './materials';
@@ -11,6 +13,7 @@ import { materials, Materials } from './materials';
 export interface City {
   group: THREE.Group;
   water: number[]; // sample points far out in the water, [x, z, ...], for boats
+  murals: number[]; // where graffiti was painted: [x, z, normal x, normal z, ...]
   size: { w: number; h: number };
 }
 
@@ -103,6 +106,59 @@ export function buildCity(level: LevelDef, world: World): City {
     list.push({ h: 7, kind: 'house', ring: [kx - 9, ky - 5, kx + 7, ky - 5, kx + 7, ky + 5, kx - 9, ky + 5], name: '', wall: '#f3efe6' });
     list.push({ h: 24, kind: 'tower', ring: circleRing(kx + 3, ky, 3.4), name: 'Kız Kulesi', wall: '#f6f2ea' });
   }
+  // the ground: real heights inside the map, fading to sea level a few hundred metres outside it
+  const Hin = (x: number, z: number) => heightAt(world, x, z);
+  const Hout = (x: number, z: number) => {
+    const ox = Math.max(0, -x, x - world.w), oz = Math.max(0, -z, z - world.h);
+    const d = Math.hypot(ox, oz);
+    if (d === 0) return Hin(x, z);
+    const t = Math.min(1, d / 260);
+    return Hin(x, z) * (1 - t * t * (3 - 2 * t));
+  };
+  // A flat triangle laid over the ground: split until no edge is longer than `max`, then each corner
+  // takes the height of the ground under it.
+  const drape = (buf: Buf, a: [number, number], b: [number, number], c: [number, number], y: number, col: RGB,
+    uv: (x: number, z: number) => [number, number], max = 9, H = Hin) => {
+    const la = Math.hypot(b[0] - c[0], b[1] - c[1]), lb = Math.hypot(a[0] - c[0], a[1] - c[1]), lc = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const m = Math.max(la, lb, lc);
+    if (m > max) {
+      if (m === lc) {
+        const ab: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        drape(buf, a, ab, c, y, col, uv, max, H);
+        drape(buf, ab, b, c, y, col, uv, max, H);
+      } else if (m === la) {
+        const bc: [number, number] = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+        drape(buf, a, b, bc, y, col, uv, max, H);
+        drape(buf, a, bc, c, y, col, uv, max, H);
+      } else {
+        const ac: [number, number] = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+        drape(buf, a, b, ac, y, col, uv, max, H);
+        drape(buf, ac, b, c, y, col, uv, max, H);
+      }
+      return;
+    }
+    const A: V3 = [a[0], H(a[0], a[1]) + y, a[1]], B: V3 = [b[0], H(b[0], b[1]) + y, b[1]], C: V3 = [c[0], H(c[0], c[1]) + y, c[1]];
+    const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const l = Math.hypot(nx, ny, nz) || 1;
+    buf.tri(A, B, C, [nx / l, ny / l, nz / l], col, [uv(a[0], a[1]), uv(b[0], b[1]), uv(c[0], c[1])]);
+  };
+  // an upright strip along the ground, from `y0` to `y1` above it, cut into pieces that follow the slope
+  const wallStrip = (buf: Buf, ax: number, az: number, bx: number, bz: number, y0: number, y1: number, n: V3, col: RGB) => {
+    const len = Math.hypot(bx - ax, bz - az);
+    const k = Math.max(1, Math.ceil(len / 6));
+    for (let i = 0; i < k; i++) {
+      const x0 = ax + ((bx - ax) * i) / k, z0 = az + ((bz - az) * i) / k, x1 = ax + ((bx - ax) * (i + 1)) / k, z1 = az + ((bz - az) * (i + 1)) / k;
+      const h0 = Hin(x0, z0), h1 = Hin(x1, z1);
+      buf.quad([x0, h0 + y0, z0], [x1, h1 + y0, z1], [x1, h1 + y1, z1], [x0, h0 + y1, z0], n, col);
+    }
+  };
+  const grnd = mulberry(level.seed * 13 + 1);
+  const graffiti = new Buf();
+  let graffitiCount = 0;
+  const murals: number[] = [];
+
   const palette = level.walls.map((w) => mixRGB(rgb(w), CREAM, 0.3));
   const roofs = level.roofs.map((r) => rgb(r));
 
@@ -155,6 +211,10 @@ export function buildCity(level: LevelDef, world: World): City {
 
     const sgn = area2 > 0 ? 1 : -1;
     const B = (k: MatKey) => bufAt(cx, cy, k);
+    // the building stands on the lowest point of its plot; uphill its walls go into the ground
+    let low = Hin(cx, cy);
+    for (let i = 0; i < n; i++) low = Math.min(low, Hin(r[i * 2], r[i * 2 + 1]));
+    Buf.lift = low - 0.2;
     const gH = wallMat === 'stone' ? 0 : Math.min(h, 3.6);
     const dark = scale(wall, 0.72), mid = scale(wall, 0.92);
 
@@ -181,6 +241,27 @@ export function buildCity(level: LevelDef, world: World): City {
       const ug = short ? 0.12 * (len / 5.2) : Math.max(1, Math.round(len / 5.2));
       const vg = gH / 3.6;
       B('ground').quad(A0, B0, [bx, gH, by], [ax, gH, ay], N, [dark, dark, mid, mid], [[0, 0], [ug, 0], [ug, vg], [0, vg]]);
+      // now and then a piece of graffiti on a street-facing ground floor
+      if (len >= 3.4 && kind === 'house' && graffitiCount < 260 && grnd() < 0.14) {
+        const mx = (ax + bx) / 2, my = (ay + by) / 2;
+        if (!blocked(world, mx + nx * 2, my + ny * 2)) {
+          graffitiCount++;
+          murals.push(mx, my, nx, ny);
+          const cell = Math.floor(grnd() * GRAFFITI_CELLS);
+          const gw = Math.min(len - 0.6, 2.4 + grnd() * 1.4), gh2 = gw / 2;
+          const ux = (bx - ax) / len, uy = (by - ay) / len;
+          const t0 = 0.3 + grnd() * (len - 0.6 - gw);
+          // its bottom sits just above the ground where it is painted
+          const g0 = Hin(ax + ux * t0, ay + uy * t0), g1 = Hin(ax + ux * (t0 + gw), ay + uy * (t0 + gw));
+          const base = Math.max(g0, g1) - Buf.lift + 0.35;
+          const o = 0.03;
+          const u0 = (cell % 4) / 4, v0 = cell < 4 ? 0.5 : 0, u1 = u0 + 0.25, v1 = v0 + 0.5;
+          graffiti.quad(
+            [ax + ux * t0 + nx * o, base, ay + uy * t0 + ny * o], [ax + ux * (t0 + gw) + nx * o, base, ay + uy * (t0 + gw) + ny * o],
+            [ax + ux * (t0 + gw) + nx * o, base + gh2, ay + uy * (t0 + gw) + ny * o], [ax + ux * t0 + nx * o, base + gh2, ay + uy * t0 + ny * o],
+            N, [1, 1, 1], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+        }
+      }
       if (h > gH + 0.5) {
         const floors = Math.max(1, Math.round((h - gH) / 3));
         const uu = short ? 0.25 * (len / 2.6) : Math.max(1, Math.round(len / 2.6));
@@ -327,7 +408,9 @@ export function buildCity(level: LevelDef, world: World): City {
       const rr = Math.sqrt(area / Math.PI);
       plain.add(proto('cone', () => new THREE.ConeGeometry(1, 1, 10)), mat(cx, h + rr * 0.85, cy, rr * 1.18, rr * 1.7, rr * 1.18), rgb('#5b6470'));
     }
+    Buf.lift = 0;
   });
+  Buf.lift = 0;
 
   // ---------------------------------------------------------------- ground
   const { size, cols, cells } = data.ground;
@@ -342,7 +425,9 @@ export function buildCity(level: LevelDef, world: World): City {
     street: { mat: 'cobble', y: 0.15, col: rgb('#c4b59c'), uv: 2 },
     steps: { mat: 'cobble', y: 0.17, col: rgb('#d6cab4'), uv: 1 },
     main: { mat: 'asphalt', y: 0.19, col: rgb('#6a6562'), uv: 4 },
+    walk: { mat: 'paving', y: 0.15 + CURB, col: rgb('#d9d3c8'), uv: 1.6 },
   };
+  const KERB = rgb('#bdb6ab');
   const QUAY = rgb('#cdbfa5');
   cells.forEach((cell, ci) => {
     const x0 = (ci % cols) * size, y0 = Math.floor(ci / cols) * size;
@@ -368,9 +453,38 @@ export function buildCity(level: LevelDef, world: World): City {
         } catch {
           tris = [];
         }
-        const uv = (v: THREE.Vector2): [number, number] => (L.uv ? [v.x / L.uv, v.y / L.uv] : [0, 0]);
+        const uv = (x: number, z: number): [number, number] => (L.uv ? [x / L.uv, z / L.uv] : [0, 0]);
         for (const [a, b, c] of tris) {
-          buf.tri([all[a].x, L.y, all[a].y], [all[b].x, L.y, all[b].y], [all[c].x, L.y, all[c].y], UP, L.col, [uv(all[a]), uv(all[b]), uv(all[c])]);
+          if (k === 'water') {
+            buf.tri([all[a].x, L.y, all[a].y], [all[b].x, L.y, all[b].y], [all[c].x, L.y, all[c].y], UP, L.col);
+            continue;
+          }
+          drape(buf, [all[a].x, all[a].y], [all[b].x, all[b].y], [all[c].x, all[c].y], L.y, L.col, uv);
+        }
+        if (k === 'walk') {
+          // the kerb: the pavement's edge drops down to the road
+          const onEdge = (x: number, y: number) =>
+            Math.abs(x - x0) < 0.5 || Math.abs(x - x0 - size) < 0.5 || Math.abs(y - y0) < 0.5 || Math.abs(y - y0 - size) < 0.5;
+          const kb = bufAt(x0 + 1, y0 + 1, 'plain');
+          rings.forEach((ring, ri) => {
+            let a2 = 0;
+            const m = ring.length / 2;
+            for (let i = 0; i < m; i++) {
+              const j = (i + 1) % m;
+              a2 += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
+            }
+            const sg = (a2 > 0 ? 1 : -1) * (ri === 0 ? 1 : -1);
+            for (let i = 0; i < m; i++) {
+              const j = (i + 1) % m;
+              const ax = ring[i * 2], ay = ring[i * 2 + 1], bx = ring[j * 2], by = ring[j * 2 + 1];
+              const len = Math.hypot(bx - ax, by - ay);
+              if (len < 0.05 || (onEdge(ax, ay) && onEdge(bx, by))) continue;
+              // outward normal, away from the pavement
+              const nx = (sg * (by - ay)) / len, ny = (-sg * (bx - ax)) / len;
+              if (blocked(world, (ax + bx) / 2 + nx * 0.5, (ay + by) / 2 + ny * 0.5)) continue; // against a house
+              wallStrip(kb, ax, ay, bx, by, 0.1, L.y, [nx, 0, ny], KERB);
+            }
+          });
         }
         if (k === 'water') {
           // a stone quay along the shore, on the land side
@@ -392,8 +506,9 @@ export function buildCity(level: LevelDef, world: World): City {
               if (len < 0.05 || (onEdge(ax, ay) && onEdge(bx, by))) continue;
               const nx = (s * (by - ay)) / len, ny = (-s * (bx - ax)) / len;
               const w = 1.1;
-              quay.quad([ax, 0.22, ay], [bx, 0.22, by], [bx + nx * w, 0.22, by + ny * w], [ax + nx * w, 0.22, ay + ny * w], UP, QUAY);
-              quay.quad([ax, -0.6, ay], [bx, -0.6, by], [bx, 0.22, by], [ax, 0.22, ay], [-nx, 0, -ny], scale(QUAY, 0.7));
+              const ha = Hin(ax, ay), hb = Hin(bx, by), hc = Hin(bx + nx * w, by + ny * w), hd = Hin(ax + nx * w, ay + ny * w);
+              quay.quad([ax, ha + 0.22, ay], [bx, hb + 0.22, by], [bx + nx * w, hc + 0.22, by + ny * w], [ax + nx * w, hd + 0.22, ay + ny * w], UP, QUAY);
+              quay.quad([ax, -0.6, ay], [bx, -0.6, by], [bx, hb + 0.22, by], [ax, ha + 0.22, ay], [-nx, 0, -ny], scale(QUAY, 0.7));
             }
           });
         }
@@ -414,9 +529,10 @@ export function buildCity(level: LevelDef, world: World): City {
       for (let t = carry; t < len; t += 3.8) {
         const t1 = Math.min(len, t + 1.6);
         const px = -uy * 0.08, py = ux * 0.08;
+        const h0 = Hin(ax + ux * t, ay + uy * t) + 0.21, h1 = Hin(ax + ux * t1, ay + uy * t1) + 0.21;
         bufAt(ax, ay, 'plain').quad(
-          [ax + ux * t + px, 0.21, ay + uy * t + py], [ax + ux * t1 + px, 0.21, ay + uy * t1 + py],
-          [ax + ux * t1 - px, 0.21, ay + uy * t1 - py], [ax + ux * t - px, 0.21, ay + uy * t - py], UP, DASH);
+          [ax + ux * t + px, h0, ay + uy * t + py], [ax + ux * t1 + px, h1, ay + uy * t1 + py],
+          [ax + ux * t1 - px, h1, ay + uy * t1 - py], [ax + ux * t - px, h0, ay + uy * t - py], UP, DASH);
         carry = t + 3.8 - len;
       }
     }
@@ -457,11 +573,25 @@ export function buildCity(level: LevelDef, world: World): City {
   const outer = new Buf();
   const oq = (x0: number, z0: number, x1: number, z1: number, y: number, col: RGB, b: Buf) =>
     b.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], UP, col, [[x0 / 2, z0 / 2], [x1 / 2, z0 / 2], [x1 / 2, z1 / 2], [x0 / 2, z1 / 2]]);
-  oq(-FAR, -FAR, W + FAR, 0, -0.12, LAND_OUT, outer);
-  oq(-FAR, H, W + FAR, H + FAR, -0.12, LAND_OUT, outer);
-  oq(-FAR, 0, 0, H, -0.12, LAND_OUT, outer);
-  oq(W, 0, W + FAR, H, -0.12, LAND_OUT, outer);
-  oq(0, 0, W, H, 0, rgb('#e3d6bd'), outer);
+  const NEAR = 300;
+  oq(-FAR, -FAR, W + FAR, -NEAR, -0.12, LAND_OUT, outer);
+  oq(-FAR, H + NEAR, W + FAR, H + FAR, -0.12, LAND_OUT, outer);
+  oq(-FAR, -NEAR, -NEAR, H + NEAR, -0.12, LAND_OUT, outer);
+  oq(W + NEAR, -NEAR, W + FAR, H + NEAR, -0.12, LAND_OUT, outer);
+  // near the map the land rises and falls with the ground inside it
+  const BASE = rgb('#e3d6bd');
+  const ouv = (x: number, z: number): [number, number] => [x / 2, z / 2];
+  for (let gx = -NEAR; gx < W + NEAR; gx += 20) {
+    for (let gz = -NEAR; gz < H + NEAR; gz += 20) {
+      const x1 = Math.min(gx + 20, W + NEAR), z1 = Math.min(gz + 20, H + NEAR);
+      const inMap = gx >= 0 && z1 <= H && x1 <= W && gz >= 0;
+      if (!inMap && outWater((gx + x1) / 2, (gz + z1) / 2)) continue;
+      const y = inMap ? 0 : -0.12;
+      const col = inMap ? BASE : LAND_OUT;
+      drape(outer, [gx, gz], [x1, gz], [x1, z1], y, col, ouv, 30, Hout);
+      drape(outer, [gx, gz], [x1, z1], [gx, z1], y, col, ouv, 30, Hout);
+    }
+  }
   const outerWater = new Buf();
   const WHITE = rgb('#ffffff');
   for (let k = 0; k < SEG; k++) {
@@ -481,6 +611,7 @@ export function buildCity(level: LevelDef, world: World): City {
   const filler = { tiles: new Buf(), facade: new Buf(), ground: new Buf(), plain: new Buf() };
   const frnd = mulberry(level.seed * 31 + 7);
   const fillHouse = (x: number, z: number, rot: number) => {
+    Buf.lift = Hout(x, z) - 0.3;
     const a = 3.5 + frnd() * 2.5, bb = 3 + frnd() * 1.8;
     const h = 3.6 + 3 * (1 + Math.floor(frnd() * 3));
     const ux = Math.cos(rot), uy = Math.sin(rot);
@@ -517,6 +648,7 @@ export function buildCity(level: LevelDef, world: World): City {
       fillHouse(gx + (frnd() - 0.5) * 4, gz + (frnd() - 0.5) * 4, (frnd() < 0.5 ? 0 : Math.PI / 2) + (frnd() - 0.5) * 0.3);
     }
   }
+  Buf.lift = 0;
 
   // ---------------------------------------------------------------- trees
   const trees = data.trees;
@@ -545,7 +677,7 @@ export function buildCity(level: LevelDef, world: World): City {
     const c = new THREE.Color();
     for (let i = 0; i < pts.length; i += 2) {
       const s = 0.8 + trnd() * 0.5;
-      im.setMatrixAt(i / 2, mat(pts[i], 0, pts[i + 1], s, s * (0.9 + trnd() * 0.3), s, trnd() * 6.28));
+      im.setMatrixAt(i / 2, mat(pts[i], Hin(pts[i], pts[i + 1]), pts[i + 1], s, s * (0.9 + trnd() * 0.3), s, trnd() * 6.28));
       im.setColorAt(i / 2, c.setScalar(0.85 + trnd() * 0.3));
     }
     im.instanceMatrix.needsUpdate = true;
@@ -555,6 +687,73 @@ export function buildCity(level: LevelDef, world: World): City {
   forest(roundGeo, round);
   forest(cypressGeo, cypress);
 
+  // ---------------------------------------------------------------- street furniture
+  const F = furnitureOf(world);
+  const BOX = proto('box', () => new THREE.BoxGeometry(1, 1, 1));
+  const CYLP = proto('cyl5open', () => new THREE.CylinderGeometry(1, 1, 1, 5, 1, true));
+  const glow = new Buf();
+  // a part in the frame of something standing at (x, z), turned to face (ax, az); lx along, lz across
+  const put = (buf: Buf, geo: THREE.BufferGeometry, x: number, y0: number, z: number, ax: number, az: number,
+    lx: number, ly: number, lz: number, sx: number, sy: number, sz: number, col: RGB) => {
+    buf.add(geo, mat(x + lx * ax - lz * az, y0 + ly, z + lx * az + lz * ax, sx, sy, sz, -Math.atan2(az, ax)), col);
+  };
+  const ground = (x: number, z: number) => Hin(x, z) + (world.walk[Math.floor(z) * world.gw + Math.floor(x)] ? 0.15 + CURB : 0.15);
+
+  // street lamps: a dark green post, a curved arm over the road and a lantern
+  const POST = rgb('#2f3b33');
+  for (const l of F.lamps) {
+    const b = bufAt(l.x, l.y, 'plain'), y = ground(l.x, l.y), ax = Math.cos(l.a), az = Math.sin(l.a);
+    put(b, BOX, l.x, y, l.y, ax, az, 0, 0.25, 0, 0.22, 0.5, 0.22, POST);
+    put(b, CYLP, l.x, y, l.y, ax, az, 0, 2.3, 0, 0.055, 4.4, 0.055, POST);
+    put(b, BOX, l.x, y, l.y, ax, az, 0.45, 4.45, 0, 0.95, 0.06, 0.06, POST);
+    put(b, BOX, l.x, y, l.y, ax, az, 0.9, 4.33, 0, 0.3, 0.07, 0.3, POST);
+    put(glow, BOX, l.x, y, l.y, ax, az, 0.9, 4.18, 0, 0.22, 0.24, 0.22, rgb('#ffe2a8'));
+  }
+
+  // rubbish containers: grey bins with green lids on small wheels
+  for (const c of F.bins) {
+    const b = bufAt(c.x, c.y, 'plain'), y = Hin(c.x, c.y) + 0.15;
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 0, 0.62, 0, 1.2, 0.9, 1.0, rgb('#7d8680'));
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 0, 1.1, 0, 1.26, 0.08, 1.06, rgb('#3f6b4a'));
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 0, 0.62, 0.505, 1.0, 0.5, 0.02, rgb('#5e6660'));
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 0, 0.09, 0, 1.0, 0.18, 0.8, rgb('#222222'));
+  }
+
+  // parked cars: body, glass cabin with a roof, wheels, lights
+  for (const c of F.parked) {
+    const b = bufAt(c.x, c.y, 'plain'), y = Hin(c.x, c.y) + 0.15, col = rgb(c.color);
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 0, 0.58, 0, 4.0, 0.62, 1.7, col);
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, -0.25, 1.13, 0, 2.15, 0.5, 1.5, rgb('#2a3440'));
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, -0.25, 1.41, 0, 2.0, 0.08, 1.46, col);
+    for (const u of [1.3, -1.3]) put(b, BOX, c.x, y, c.y, c.ax, c.ay, u, 0.32, 0, 0.62, 0.62, 1.78, rgb('#1d1d1d')); // a pair of wheels
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 2.0, 0.66, 0, 0.04, 0.14, 1.4, rgb('#f4efe0'));
+    put(b, BOX, c.x, y, c.y, c.ax, c.ay, -2.0, 0.66, 0, 0.04, 0.14, 1.4, rgb('#a02a22'));
+  }
+
+  // zebra crossings in front of the traffic lights
+  const ZEBRA = rgb('#f3efe6');
+  for (const z of F.crossings) {
+    const b = bufAt(z.x, z.y, 'plain');
+    const nx = -z.ay, ny = z.ax;
+    for (let o = -z.w + 0.6; o <= z.w - 0.4; o += 1.0) {
+      const cx = z.x + nx * o, cy = z.y + ny * o;
+      const q = (u: number, v: number): V3 => {
+        const px = cx + z.ax * u + nx * v, py = cy + z.ay * u + ny * v;
+        return [px, Hin(px, py) + 0.215, py];
+      };
+      b.quad(q(-1.4, -0.25), q(1.4, -0.25), q(1.4, 0.25), q(-1.4, 0.25), UP, ZEBRA);
+    }
+  }
+
+  // traffic light posts; the lamps in them are lit by the stage as the lights change
+  for (const t of F.lights) {
+    const b = bufAt(t.x, t.y, 'plain'), y = ground(t.x, t.y), ax = Math.cos(t.a), az = Math.sin(t.a);
+    put(b, CYLP, t.x, y, t.y, ax, az, 0, 1.6, 0, 0.07, 3.2, 0.07, rgb('#3a3d40'));
+    put(b, BOX, t.x, y, t.y, ax, az, 0, 3.0, 0, 0.22, 0.95, 0.32, rgb('#1f2224'));
+    put(b, BOX, t.x, y, t.y, ax, az, -0.02, 3.0, 0, 0.18, 1.05, 0.4, rgb('#2c3033'));
+  }
+  void HALF;
+
   // ---------------------------------------------------------------- meshes
   for (const bufs of blocks.values()) {
     for (const k of Object.keys(bufs) as MatKey[]) {
@@ -563,6 +762,8 @@ export function buildCity(level: LevelDef, world: World): City {
     }
   }
   group.add(new THREE.Mesh(outer.geometry(), mats.cobble));
+  if (!glow.empty) group.add(new THREE.Mesh(glow.geometry(), mats.glow));
+  if (!graffiti.empty) group.add(new THREE.Mesh(graffiti.geometry(), mats.graffiti));
   if (!outerWater.empty) group.add(new THREE.Mesh(outerWater.geometry(), mats.water));
   for (const k of Object.keys(filler) as (keyof typeof filler)[]) {
     if (!filler[k].empty) group.add(new THREE.Mesh(filler[k].geometry(), mats[k]));
@@ -580,5 +781,5 @@ export function buildCity(level: LevelDef, world: World): City {
     }
   }
 
-  return { group, water, size: { w: W, h: H } };
+  return { group, water, murals, size: { w: W, h: H } };
 }

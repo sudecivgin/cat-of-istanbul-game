@@ -20,6 +20,8 @@ export const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 export const mixRGB = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 export class Buf {
+  // added to the height of everything written while it is set: the ground level under a building
+  static lift = 0;
   p: number[] = [];
   n: number[] = [];
   c: number[] = [];
@@ -30,7 +32,7 @@ export class Buf {
   }
 
   private v(p: V3, n: V3, c: RGB, uv: [number, number]) {
-    this.p.push(p[0], p[1], p[2]);
+    this.p.push(p[0], p[1] + Buf.lift, p[2]);
     this.n.push(n[0], n[1], n[2]);
     this.c.push(c[0], c[1], c[2]);
     this.uv.push(uv[0], uv[1]);
@@ -73,7 +75,7 @@ export class Buf {
     for (let i = 0; i < pos.count; i++) {
       tmpA.fromBufferAttribute(pos, i).applyMatrix4(m);
       tmpB.fromBufferAttribute(nor, i).applyMatrix3(tmpN).normalize();
-      this.p.push(tmpA.x, tmpA.y, tmpA.z);
+      this.p.push(tmpA.x, tmpA.y + Buf.lift, tmpA.z);
       this.n.push(tmpB.x, tmpB.y, tmpB.z);
       this.c.push(col[0], col[1], col[2]);
       if (uv) this.uv.push(uv.getX(i), uv.getY(i));

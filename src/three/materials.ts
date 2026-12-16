@@ -23,9 +23,12 @@ export interface Materials {
   stone: THREE.Material;
   tiles: THREE.Material;
   cobble: THREE.Material;
+  paving: THREE.Material;
   asphalt: THREE.Material;
   plain: THREE.Material;
   water: THREE.Material;
+  glow: THREE.Material;
+  graffiti: THREE.Material;
   skyline: THREE.Material;
   blob: THREE.Material;
 }
@@ -40,10 +43,15 @@ export function materials(): Materials {
     stone: tinted(T.stoneTexture(), 'stone'),
     tiles: tinted(T.tileTexture(), 'tiles'),
     cobble: tinted(T.cobbleTexture(), 'cobble'),
+    paving: tinted(T.pavingTexture(), 'paving'),
     asphalt: tinted(T.asphaltTexture(), 'asphalt'),
     plain: new THREE.MeshLambertMaterial({ vertexColors: true }),
     water: new THREE.MeshPhongMaterial({
       color: '#3f7891', specular: '#ffd2a0', shininess: 70, emissive: '#16303f',
+    }),
+    glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    graffiti: new THREE.MeshLambertMaterial({
+      map: T.graffitiTexture(), alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }),
     skyline: new THREE.MeshBasicMaterial({
       map: T.skylineTexture(), transparent: true, depthWrite: false, fog: false, side: THREE.BackSide,

@@ -382,3 +382,149 @@ export function faceTexture(f: FaceLook) {
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   return t;
 }
+
+// ---------------------------------------------------------------- graffiti
+// An atlas of 8 pieces, 4 across and 2 down, each 256 x 128: bubble letters, tags, a cat stencil,
+// a heart, a mural sun. Shapes are distance fields: inside < 0, so outlines come for free.
+export const GRAFFITI_CELLS = 8;
+type Shape = (x: number, y: number) => number;
+const ell = (cx: number, cy: number, rx: number, ry: number, rot = 0): Shape => (x, y) => {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  const u = ((x - cx) * c + (y - cy) * s) / rx, v = (-(x - cx) * s + (y - cy) * c) / ry;
+  return (Math.hypot(u, v) - 1) * Math.min(rx, ry);
+};
+const seg = (ax: number, ay: number, bx: number, by: number, r: number): Shape => (x, y) => {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+  return Math.hypot(x - ax - dx * t, y - ay - dy * t) - r;
+};
+const union = (...s: Shape[]): Shape => (x, y) => Math.min(...s.map((f) => f(x, y)));
+const minus = (a: Shape, b: Shape): Shape => (x, y) => Math.max(a(x, y), -b(x, y));
+
+export function graffitiTexture() {
+  const W = 1024, H = 256, CW = 256, CH = 128;
+  const img = new Img(W, H);
+  const rnd = mulberry(4242);
+  const PAL: RGB[] = [hex('#ff4f8b'), hex('#ffd23f'), hex('#3ec1d3'), hex('#7bd389'), hex('#ff7a3d'), hex('#a77bff'), hex('#f6f3ec'), hex('#ff5a5a')];
+  const BLACK: RGB = [24, 22, 26];
+  const paint = (cell: number, layers: { s: Shape; fill: RGB | ((x: number, y: number) => RGB); line?: number; lineC?: RGB }[], wear = 0.12) => {
+    const ox = (cell % 4) * CW, oy = Math.floor(cell / 4) * CH;
+    for (let y = 2; y < CH - 2; y++) {
+      for (let x = 2; x < CW - 2; x++) {
+        let c: RGB | null = null;
+        for (const L of layers) {
+          const d = L.s(x, y);
+          if (d < 0) c = typeof L.fill === 'function' ? L.fill(x, y) : L.fill;
+          else if (L.line && d < L.line) c = L.lineC ?? BLACK;
+        }
+        if (!c) continue;
+        // sprayed paint wears off the plaster in places
+        const n = Math.sin(x * 0.37 + y * 0.11) * Math.sin(y * 0.29 - x * 0.07) * 0.5 + 0.5;
+        if (rnd() < wear * n * n) continue;
+        img.set(ox + x, oy + (CH - 1 - y), c, 255);
+      }
+    }
+  };
+  // 0, 4: bubble letters, a few fat blobs leaning on each other, with drips
+  for (const cell of [0, 4]) {
+    const fill = PAL[Math.floor(rnd() * 6)], fill2 = PAL[Math.floor(rnd() * 6)];
+    const letters: Shape[] = [];
+    const n = 4 + Math.floor(rnd() * 2);
+    for (let i = 0; i < n; i++) {
+      const cx = 40 + i * (176 / (n - 1)), cy = 62 + (rnd() - 0.5) * 12, h = 34 + rnd() * 8;
+      const kind = Math.floor(rnd() * 3);
+      if (kind === 0) letters.push(minus(ell(cx, cy, 24, h, (rnd() - 0.5) * 0.4), ell(cx, cy, 8, h * 0.35)));
+      else if (kind === 1) letters.push(union(seg(cx - 12, cy - h + 10, cx - 12, cy + h - 10, 13), ell(cx + 6, cy - h * 0.4, 18, h * 0.45), ell(cx + 8, cy + h * 0.4, 18, h * 0.45)));
+      else letters.push(union(seg(cx - 14, cy + h - 12, cx, cy - h + 10, 13), seg(cx, cy - h + 10, cx + 14, cy + h - 12, 13), seg(cx - 8, cy + 6, cx + 8, cy + 6, 9)));
+    }
+    const body = union(...letters);
+    const drips = union(...Array.from({ length: 5 }, () => {
+      const x = 30 + rnd() * 196;
+      return seg(x, 80, x, 96 + rnd() * 22, 2.2);
+    }));
+    const shine = union(...Array.from({ length: n }, (_, i) => ell(34 + i * (176 / (n - 1)), 44, 6, 3, -0.4)));
+    paint(cell, [
+      { s: (x, y) => body(x + 4, y - 5), fill: BLACK }, // a dark shadow behind
+      { s: body, fill: (x, y) => (y < 64 ? fill : fill2), line: 4 },
+      { s: (x, y) => Math.max(drips(x, y), -body(x, y) - 30) , fill },
+      { s: (x, y) => Math.max(shine(x, y), body(x, y)), fill: hex('#ffffff') },
+    ]);
+  }
+  // 1, 5: tags, fast loops of a marker
+  for (const cell of [1, 5]) {
+    const pts: [number, number][] = [];
+    let x = 30, y = 64;
+    for (let i = 0; i < 26; i++) {
+      x += 6 + rnd() * 3;
+      y = 64 + Math.sin(i * 1.7 + rnd()) * (18 + rnd() * 14);
+      pts.push([x, y]);
+    }
+    const strokes = pts.slice(1).map(([bx, by], i) => seg(pts[i][0], pts[i][1], bx, by, 3.2));
+    strokes.push(seg(28, 96, 220, 88, 2.6));
+    const c = [BLACK, hex('#2b4bd6'), hex('#d62b4b')][Math.floor(rnd() * 3)];
+    paint(cell, [{ s: union(...strokes), fill: c }], 0.05);
+  }
+  // 2: a sitting cat, sprayed through a stencil
+  {
+    const cat = union(
+      ell(128, 82, 30, 34), ell(128, 42, 20, 18),
+      seg(112, 30, 108, 14, 6), seg(144, 30, 148, 14, 6),
+      seg(156, 104, 190, 96, 7), seg(190, 96, 196, 76, 7),
+    );
+    const eyes = union(ell(121, 42, 3, 4), ell(135, 42, 3, 4));
+    paint(2, [
+      { s: ell(128, 64, 70, 56), fill: hex('#3ec1d3') },
+      { s: cat, fill: BLACK },
+      { s: (x, y) => Math.max(eyes(x, y), cat(x, y)), fill: hex('#ffd23f') },
+    ], 0.06);
+  }
+  // 3: a heart with a ribbon
+  {
+    const heart = union(ell(108, 56, 28, 26), ell(148, 56, 28, 26), seg(84, 66, 128, 108, 10), seg(172, 66, 128, 108, 10), ell(128, 76, 40, 24));
+    paint(3, [{ s: heart, fill: hex('#ff4f8b'), line: 4 }, { s: seg(60, 70, 196, 54, 6), fill: hex('#ffd23f'), line: 3 }]);
+  }
+  // 6: a mural sun with rays over a line of sea
+  {
+    const rays = union(...Array.from({ length: 12 }, (_, i) => {
+      const a = (i / 12) * Math.PI * 2;
+      return seg(128 + Math.cos(a) * 34, 60 + Math.sin(a) * 34, 128 + Math.cos(a) * 52, 60 + Math.sin(a) * 52, 5);
+    }));
+    paint(6, [
+      { s: (x, y) => Math.max(Math.abs(y - 100) - 10, Math.abs(x - 128) - 110), fill: (x, y) => (Math.sin(x * 0.2) * 3 + y < 100 ? hex('#3ec1d3') : hex('#2b7bb8')) },
+      { s: rays, fill: hex('#ffd23f') },
+      { s: ell(128, 60, 28, 28), fill: hex('#ff7a3d'), line: 3 },
+    ], 0.06);
+  }
+  // 7: big letters on a block of colour
+  {
+    const col = PAL[Math.floor(rnd() * 6)];
+    const box = (x: number, y: number) => Math.max(Math.abs(x - 128) - 112, Math.abs(y - 64) - 40);
+    const bars = union(
+      seg(40, 40, 40, 88, 7), seg(40, 40, 64, 40, 7), seg(40, 64, 60, 64, 7), seg(40, 88, 64, 88, 7),
+      seg(84, 40, 84, 88, 7), seg(108, 40, 108, 88, 7), seg(84, 40, 108, 88, 7),
+      seg(130, 40, 130, 88, 7), seg(130, 40, 154, 40, 7), seg(130, 64, 150, 64, 7),
+      seg(176, 40, 176, 88, 7), seg(176, 88, 206, 88, 7),
+    );
+    paint(7, [{ s: box, fill: col }, { s: bars, fill: hex('#f6f3ec'), line: 3 }], 0.08);
+  }
+  return img.texture(false);
+}
+
+// Pavement: square stone slabs in a running bond, four to a tile.
+export function pavingTexture() {
+  const img = new Img(64, 64);
+  const rnd = mulberry(77);
+  const shade = Array.from({ length: 16 }, () => 0.86 + rnd() * 0.16);
+  for (let y = 0; y < 64; y++) {
+    const row = Math.floor(y / 16);
+    for (let x = 0; x < 64; x++) {
+      const xx = (x + (row % 2) * 8) % 64;
+      const col = Math.floor(xx / 16);
+      const ex = Math.min(xx % 16, 15 - (xx % 16)), ey = Math.min(y % 16, 15 - (y % 16));
+      const e = Math.min(ex, ey);
+      const g = e < 1 ? 0.62 : e < 2 ? 0.86 : 1;
+      img.set(x, y, grey(shade[row * 4 + col] * g * (0.97 + rnd() * 0.05)), 0);
+    }
+  }
+  return img.texture();
+}

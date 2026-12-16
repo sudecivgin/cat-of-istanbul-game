@@ -12,6 +12,8 @@ export interface MapData {
   trees: number[];
   pois: { n: string; k: string; x: number; y: number }[];
   grid: { w: number; h: number; data: string };
+  walk?: { w: number; h: number; data: string }; // pavement cells, same layout as grid
+  elev?: { step: number; cols: number; rows: number; data: string }; // ground height in decimetres
   ground: { size: number; cols: number; rows: number; cells: Record<string, Rings[]>[] };
 }
 
@@ -25,6 +27,8 @@ export interface World {
   gw: number;
   gh: number;
   grid: Uint8Array; // 1 = building or water, 1 m cells
+  walk: Uint8Array; // 1 = raised pavement
+  elev: { step: number; cols: number; rows: number; h: Float32Array } | null;
   roads: Road[];
   spots: Spot[];
 }
@@ -46,15 +50,28 @@ function b64(s: string) {
   return out;
 }
 
+function bits(g: { w: number; h: number; data: string }) {
+  const packed = inflate(b64(g.data));
+  const rowBytes = Math.ceil(g.w / 8);
+  const out = new Uint8Array(g.w * g.h);
+  for (let y = 0; y < g.h; y++) {
+    for (let x = 0; x < g.w; x++) {
+      out[y * g.w + x] = (packed[y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1;
+    }
+  }
+  return out;
+}
+
 export function buildWorld(data: MapData): World {
   const { w: gw, h: gh } = data.grid;
-  const packed = inflate(b64(data.grid.data));
-  const rowBytes = Math.ceil(gw / 8);
-  const grid = new Uint8Array(gw * gh);
-  for (let y = 0; y < gh; y++) {
-    for (let x = 0; x < gw; x++) {
-      grid[y * gw + x] = (packed[y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1;
-    }
+  const grid = bits(data.grid);
+  const walk = data.walk ? bits(data.walk) : new Uint8Array(gw * gh);
+  let elev: World['elev'] = null;
+  if (data.elev) {
+    const raw = inflate(b64(data.elev.data));
+    const h = new Float32Array(data.elev.cols * data.elev.rows);
+    for (let i = 0; i < h.length; i++) h[i] = (raw[i * 2] | (raw[i * 2 + 1] << 8)) / 10;
+    elev = { step: data.elev.step, cols: data.elev.cols, rows: data.elev.rows, h };
   }
   const roads: Road[] = data.roads.map(([cls, pts]) => {
     const cum = [0];
@@ -63,7 +80,7 @@ export function buildWorld(data: MapData): World {
     }
     return { cls, pts, cum, len: cum[cum.length - 1] };
   });
-  const world: World = { data, w: data.w, h: data.h, gw, gh, grid, roads, spots: [] };
+  const world: World = { data, w: data.w, h: data.h, gw, gh, grid, walk, elev, roads, spots: [] };
   roads.forEach((r, ri) => {
     if (r.cls === 'main') return;
     for (let s = 3; s < r.len; s += 7) {
@@ -195,4 +212,22 @@ export function reachable(w: World, sx: number, sy: number): Uint8Array {
     }
   }
   return out;
+}
+
+// Height of the ground in metres, smooth between the grid points; outside the map it keeps the edge value.
+export function heightAt(w: World, x: number, y: number) {
+  const e = w.elev;
+  if (!e) return 0;
+  const fx = Math.max(0, Math.min(e.cols - 1.001, x / e.step)), fy = Math.max(0, Math.min(e.rows - 1.001, y / e.step));
+  const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+  const i = iy * e.cols + ix;
+  const a = e.h[i] + (e.h[i + 1] - e.h[i]) * tx;
+  const b = e.h[i + e.cols] + (e.h[i + e.cols + 1] - e.h[i + e.cols]) * tx;
+  return a + (b - a) * ty;
+}
+
+export const CURB = 0.14; // how far the pavement stands above the road
+export function onWalk(w: World, x: number, y: number) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  return ix >= 0 && iy >= 0 && ix < w.gw && iy < w.gh && w.walk[iy * w.gw + ix] === 1;
 }

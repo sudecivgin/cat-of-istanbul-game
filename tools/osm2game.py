@@ -225,6 +225,8 @@ def main(src, dst):
             return "school"
         return "house"
 
+    bpolys = []
+
     def add_building(p, tags, seed):
         h = round(height(tags, seed), 1)
         k = kind_of(tags)
@@ -232,6 +234,7 @@ def main(src, dst):
         for q in polys(p.intersection(frame).simplify(0.3)):
             if q.area < 6 and k != "minaret":
                 continue
+            bpolys.append(q)
             rec = [h, k, flat(q.exterior.coords[:-1])]
             if name:
                 rec.append(name)
@@ -262,14 +265,27 @@ def main(src, dst):
             if ln.length > 1:
                 out["roads"].append([cls, flat(ln.coords)])
 
-    # ---- paved surfaces: road centre lines buffered to their real width
-    half = {"main": 5.0, "street": 3.0, "path": 1.6, "steps": 1.6}
+    # ---- paved surfaces: road centre lines buffered to their real width.
+    # Main roads and streets get a raised pavement on both sides of the carriageway.
+    half = {"main": 4.6, "street": 2.4, "path": 1.6, "steps": 1.6}
+    walk_half = {"main": 6.4, "street": 3.4}
+    road_geoms = {}
+    walks = []
     for cls, w in half.items():
         geoms = []
         for c, fl in out["roads"]:
             if c == cls:
-                geoms.append(LineString(list(zip(fl[0::2], fl[1::2]))).buffer(w, cap_style=1, join_style=1, resolution=4))
-        geo[cls] = unary_union(geoms).intersection(frame).simplify(0.3) if geoms else Polygon()
+                ln = LineString(list(zip(fl[0::2], fl[1::2])))
+                geoms.append(ln.buffer(w, cap_style=1, join_style=1, resolution=4))
+                if cls in walk_half:
+                    walks.append(ln.buffer(walk_half[cls], cap_style=2, join_style=1, resolution=4))
+        road_geoms[cls] = unary_union(geoms) if geoms else Polygon()
+        geo[cls] = road_geoms[cls].intersection(frame).simplify(0.3) if geoms else Polygon()
+    carriage = unary_union([road_geoms["main"], road_geoms["street"]])
+    blocked_area = unary_union(bpolys + [sea]) if bpolys else sea
+    walk = unary_union(walks).difference(carriage).difference(blocked_area) if walks else Polygon()
+    walk = unary_union([q for q in polys(walk.intersection(frame)) if q.area > 1.5]).simplify(0.2) if not walk.is_empty else walk
+    geo["walk"] = walk
 
     # ---- collision grid, 1 m cells: 1 = building or water
     gw, gh = int(math.ceil(W)), int(math.ceil(H))
@@ -285,6 +301,15 @@ def main(src, dst):
             dr.polygon(list(zip(fl[0::2], fl[1::2])), fill=1)
     bits = np.packbits(np.array(img, dtype=np.uint8), axis=1)
     out["grid"] = {"w": gw, "h": gh, "data": base64.b64encode(zlib.compress(bits.tobytes(), 9)).decode()}
+    # pavement mask at the same 1 m cells, so creatures can step up onto it
+    img = Image.new("1", (gw, gh), 0)
+    dr = ImageDraw.Draw(img)
+    for q in polys(geo["walk"]):
+        dr.polygon(list(q.exterior.coords), fill=1)
+        for i in q.interiors:
+            dr.polygon(list(i.coords), fill=0)
+    bits = np.packbits(np.array(img, dtype=np.uint8), axis=1)
+    out["walk"] = {"w": gw, "h": gh, "data": base64.b64encode(zlib.compress(bits.tobytes(), 9)).decode()}
 
     # ---- point features
     for nid, tags in pts:

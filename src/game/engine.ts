@@ -1,6 +1,7 @@
 import { LevelDef, MissionKey, POINTS, CATS, CatSkin } from './levels';
 import { mulberry, screenToWorldDir } from './iso';
 import { STORIES, StoryDef, Line, Question, QUESTIONS } from './story';
+import { furnitureOf, lightState, Light } from './furniture';
 import {
   World, Spot, buildWorld, free, pointAt, findPlace, nearestSpot, findPath, latLonToWorld, reachable,
 } from './world';
@@ -10,7 +11,7 @@ export interface Input { dx: number; dy: number; sprint: boolean; world?: boolea
 
 // Things a cat can jump onto: crates, low garden walls, benches. A box in the street plane
 // (centre, unit direction along its length, half length, half width) and the height of its top.
-export interface Perch { x: number; y: number; ax: number; ay: number; hl: number; hw: number; h: number; kind: 'crates' | 'stack' | 'wall' | 'bench' }
+export interface Perch { x: number; y: number; ax: number; ay: number; hl: number; hw: number; h: number; kind: 'crates' | 'stack' | 'wall' | 'bench' | 'bin' | 'car' }
 
 export type FriendType = 'teyze' | 'abla' | 'simitci' | 'balikci' | 'amca' | 'cocuk';
 const LINES: Record<FriendType, string[]> = {
@@ -60,6 +61,7 @@ export interface Game {
   t: number; over: null | 'win' | 'lose';
   cat: Cat; fish: Fish[]; friends: Friend[]; landmarks: Landmark[]; kittens: Kitten[];
   nest: { x: number; y: number } | null; dogs: Dog[]; cars: Car[]; perches: Perch[];
+  perchCells: Map<number, Perch[]>; lights: Map<number, Light[]>; // perches by 8 m cell, traffic lights by road
   free: boolean; // the chapter is over and the cat just wanders
   score: number; hits: number; counts: Record<MissionKey, number>; need: Record<MissionKey, number>;
   floaters: Floater[]; toast: { text: string; t: number } | null; shake: number; hud: number; events: string[];
@@ -82,8 +84,17 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   const world = getWorld(level);
   const rnd = mulberry(level.seed * 977 + Math.floor(Math.random() * 1000));
   const startAt = findPlace(world, level.start) ?? [world.w / 2, world.h / 2];
-  const start = nearestSpot(world, startAt[0], startAt[1]);
-  const reach = reachable(world, start.x, start.y);
+  // start on the town's main street network, not on a pier or a courtyard cut off from it
+  let start = nearestSpot(world, startAt[0], startAt[1]);
+  let reach = reachable(world, start.x, start.y);
+  const inReach = (r: Uint8Array, s: Spot) => r[Math.floor(s.y) * world.gw + Math.floor(s.x)] === 1;
+  const tried = [reach];
+  for (let k = 0; k < 6 && world.spots.filter((s) => inReach(reach, s)).length < world.spots.length * 0.5; k++) {
+    const next = nearestSpot(world, startAt[0], startAt[1], (s) => tried.every((r) => !inReach(r, s)));
+    reach = reachable(world, next.x, next.y);
+    tried.push(reach);
+    start = next;
+  }
   const canReach = (s: Spot) => reach[Math.floor(s.y) * world.gw + Math.floor(s.x)] === 1;
 
   const sd = STORIES[level.id];
@@ -169,12 +180,21 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
 
   // perches stand at the edge of the street, against a wall, lined up with the road
   const perches: Perch[] = [];
+  const furn = furnitureOf(world);
+  for (const b of furn.bins) perches.push({ x: b.x, y: b.y, ax: b.ax, ay: b.ay, hl: 0.62, hw: 0.55, h: 1.12, kind: 'bin' });
+  for (const c of furn.parked) {
+    // bonnet, roof and boot of a parked car
+    for (const [o, hl, hw, h] of [[1.41, 0.59, 0.85, 0.95], [-0.25, 1.07, 0.76, 1.45], [-1.66, 0.34, 0.85, 0.95]]) {
+      perches.push({ x: c.x + c.ax * o, y: c.y + c.ay * o, ax: c.ax, ay: c.ay, hl, hw, h, kind: 'car' });
+    }
+  }
+  const fixed = perches.length;
   const kinds: Perch['kind'][] = ['crates', 'wall', 'bench', 'crates', 'wall'];
   let placed = 0;
   for (const s of [...pool].sort(() => rnd() - 0.5)) {
-    if (perches.length >= 26) break;
+    if (perches.length - fixed >= 26) break;
     if (d2(s.x, s.y, start.x, start.y) < 6) continue;
-    if (perches.some((p) => d2(p.x, p.y, s.x, s.y) < 14)) continue;
+    if (perches.some((p, i) => d2(p.x, p.y, s.x, s.y) < (i < fixed ? 6 : 14))) continue;
     const road = world.roads[s.road];
     if (road.cls === 'main') continue;
     const [, , tx, ty] = pointAt(road, s.s);
@@ -187,7 +207,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     }
     if (edge < 1.6) continue;
     const kind = kinds[placed++ % kinds.length];
-    const dims = { crates: [0.45, 0.4, 0.55], stack: [0.36, 0.36, 1.1], wall: [1.3, 0.2, 0.85], bench: [0.8, 0.24, 0.46] }[kind];
+    const dims = ({ crates: [0.45, 0.4, 0.55], stack: [0.36, 0.36, 1.1], wall: [1.3, 0.2, 0.85], bench: [0.8, 0.24, 0.46] } as Record<string, number[]>)[kind];
     const off = edge - dims[1] - 0.15;
     const p: Perch = { x: s.x + nx * off, y: s.y + ny * off, ax: tx, ay: ty, hl: dims[0], hw: dims[1], h: dims[2], kind };
     perches.push(p);
@@ -258,6 +278,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     level, world, rank, t: 0, over: null,
     cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin, z: 0, vz: 0, grounded: true, idle: 0, meow: 0 },
     fish, friends, landmarks, kittens, nest, dogs, cars, perches, story, free: false,
+    perchCells: cellsOf(perches), lights: lightsByRoad(furn.lights),
     score: 0, hits: 0,
     counts: { fish: 0, friend: 0, landmark: 0, kitten: 0 },
     need: { fish: level.fish, friend: level.friend, landmark: landmarks.length, kitten: level.kitten },
@@ -343,12 +364,12 @@ export function update(g: Game, dt: number, input: Input) {
     const ox = c.x, oy = c.y;
     move(w, c, wx * c.speed * (c.grounded ? 1 : 1.1), wy * c.speed * (c.grounded ? 1 : 1.1), dt, input.world ? 0.4 : 0.55);
     // a perch taller than the cat's paws is a wall; slide along it if possible
-    if (perchAt(g.perches, c.x, c.y, c.z + 0.15, 0.25)) {
+    if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) {
       const nx = c.x, ny = c.y;
       c.x = nx; c.y = oy;
-      if (perchAt(g.perches, c.x, c.y, c.z + 0.15, 0.25)) {
+      if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) {
         c.x = ox; c.y = ny;
-        if (perchAt(g.perches, c.x, c.y, c.z + 0.15, 0.25)) { c.x = ox; c.y = oy; }
+        if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) { c.x = ox; c.y = oy; }
       }
     }
     if (Math.abs(input.dx) > 0.12) c.face = input.dx > 0 ? 1 : -1;
@@ -367,7 +388,7 @@ export function update(g: Game, dt: number, input: Input) {
     c.grounded = false;
     g.events.push('jump');
   }
-  const floor = floorAt(g.perches, c.x, c.y, c.z);
+  const floor = floorAt(near(g, c.x, c.y), c.x, c.y, c.z);
   if (!c.grounded) {
     c.vz -= 22 * dt;
     c.z += c.vz * dt;
@@ -565,7 +586,24 @@ export function update(g: Game, dt: number, input: Input) {
   // ---- traffic on the main roads, driving on the right
   for (const car of g.cars) {
     const r = w.roads[car.road];
-    car.s += car.dir * car.speed * dt;
+    // wait at a red light, and keep a gap to the car in front
+    let hold = false;
+    let next: Light | null = null, nextAt = 9;
+    for (const l of g.lights.get(car.road) ?? []) {
+      if (l.dir !== car.dir) continue;
+      const ahead = (l.stop - car.s) * car.dir;
+      if (ahead > 0 && ahead < nextAt) {
+        next = l;
+        nextAt = ahead;
+      }
+    }
+    if (next && lightState(next.group, g.t) !== 'g') hold = true;
+    for (const o of g.cars) {
+      if (o === car || o.road !== car.road || o.dir !== car.dir) continue;
+      const ahead = (o.s - car.s) * car.dir;
+      if (ahead > 0 && ahead < 6.5) hold = true;
+    }
+    if (!hold) car.s += car.dir * car.speed * dt;
     if (car.s > r.len) car.s -= r.len;
     if (car.s < 0) car.s += r.len;
     const [x, y, tx, ty] = pointAt(r, car.s);
@@ -577,7 +615,7 @@ export function update(g: Game, dt: number, input: Input) {
     // distance from the cat to the car's centre line
     const px = c.x - car.x, py = c.y - car.y;
     const along = Math.max(-2.1, Math.min(2.1, px * hx + py * hy));
-    if (c.z < 0.9 && d2(c.x, c.y, car.x + hx * along, car.y + hy * along) < 1.5) hurt(g, 'Dikkat, araba!', car.x, car.y);
+    if (!hold && c.z < 0.9 && d2(c.x, c.y, car.x + hx * along, car.y + hy * along) < 1.5) hurt(g, 'Dikkat, araba!', car.x, car.y);
   }
 
   for (const f of g.floaters) f.t += dt;
@@ -759,4 +797,38 @@ export function floorAt(list: Perch[], x: number, y: number, z: number) {
   let f = 0;
   for (const p of list) if (p.h <= z + 0.05 && p.h > f && inPerch(p, x, y, 0.12)) f = p.h;
   return f;
+}
+
+const PCELL = 8;
+function cellsOf(list: Perch[]) {
+  const m = new Map<number, Perch[]>();
+  for (const p of list) {
+    const k = Math.floor(p.y / PCELL) * 10000 + Math.floor(p.x / PCELL);
+    let a = m.get(k);
+    if (!a) m.set(k, (a = []));
+    a.push(p);
+  }
+  return m;
+}
+const nearBuf: Perch[] = [];
+// the perches that could be under or next to (x, y)
+export function near(g: Game, x: number, y: number) {
+  nearBuf.length = 0;
+  const cx = Math.floor(x / PCELL), cy = Math.floor(y / PCELL);
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const a = g.perchCells.get((cy + dy) * 10000 + cx + dx);
+      if (a) for (const p of a) nearBuf.push(p);
+    }
+  }
+  return nearBuf;
+}
+function lightsByRoad(list: Light[]) {
+  const m = new Map<number, Light[]>();
+  for (const l of list) {
+    let a = m.get(l.road);
+    if (!a) m.set(l.road, (a = []));
+    a.push(l);
+  }
+  return m;
 }

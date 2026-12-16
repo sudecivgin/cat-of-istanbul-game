@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
 import { Game, nextTarget, getWorld, hintOn, floorAt } from '../game/engine';
 import { CARDS } from '../game/story';
-import { blocked } from '../game/world';
+import { blocked, heightAt, onWalk, CURB } from '../game/world';
+import { furnitureOf, lightState, Light } from '../game/furniture';
 import { mulberry } from '../game/iso';
 import { buildCity, City } from './city';
 import { materials } from './materials';
@@ -12,7 +13,7 @@ import * as P from './props';
 
 const SUN = new THREE.Vector3(-0.72, 0.17, -0.67).normalize();
 const FOG = '#f1bf9f';
-const GROUND = 0.19; // top of the street surfaces
+const GROUND = 0.19; // top of the street surfaces above the ground
 
 function sky() {
   const geo = new THREE.SphereGeometry(1500, 48, 24);
@@ -94,6 +95,9 @@ export class Stage {
   private dynamic = new THREE.Group();
   private game: Game | null = null;
   private dist = 6.2;
+  private catY = 0;
+  private lights: { list: Light[]; mesh: THREE.InstancedMesh } | null = null;
+  private culled: { o: THREE.Object3D; x: number; z: number; r: number }[] = [];
   private pose: P.CatPose = { sit: 0, lie: 0, groom: 0, air: 0, up: false };
   // the map: the camera rises over the district, north up; drag to move it, pinch or buttons to zoom
   map = { on: false, k: 0, x: 0, z: 0, h: 170 };
@@ -111,6 +115,20 @@ export class Stage {
     this.city = cityFor(level);
     s.add(this.city.group);
     s.add(this.dynamic);
+    // the town's blocks far beyond the fog are skipped each frame
+    for (const o of this.city.group.children) {
+      const m = o as THREE.Mesh;
+      const bs = m.geometry?.boundingSphere;
+      if (!bs || bs.radius > 260 || (o as THREE.InstancedMesh).isInstancedMesh) continue;
+      this.culled.push({ o, x: bs.center.x, z: bs.center.z, r: bs.radius });
+    }
+  }
+
+  // The top of the street under (x, y): the ground's height, and the kerb on a pavement.
+  gnd(x: number, y: number) {
+    const w = this.game?.world;
+    if (!w) return GROUND;
+    return heightAt(w, x, y) + (onWalk(w, x, y) ? 0.15 + CURB + 0.02 : GROUND);
   }
 
   // Creates the meshes for one run of the level.
@@ -139,36 +157,59 @@ export class Stage {
     this.friends = g.friends.map((f) => {
       const p = P.makePerson(f.type);
       add(p.root);
-      p.root.position.set(f.x, GROUND, f.y);
+      p.root.position.set(f.x, this.gnd(f.x, f.y), f.y);
       return { ...p, h: Math.random() * 6 };
     });
     this.fish = g.fish.map((f) => {
       const o = P.makeFish();
       add(o.root);
-      o.root.position.set(f.x, GROUND, f.y);
+      o.root.position.set(f.x, this.gnd(f.x, f.y), f.y);
       return o;
     });
     this.cars = g.cars.map((c) => add(P.makeCar(c.color)) as THREE.Group);
     for (const p of g.perches) {
+      if (p.kind === 'car' || p.kind === 'bin') continue; // part of the town's own meshes
       const o = add(P.makePerch(p.kind, p.hl, p.hw, p.h));
-      o.position.set(p.x, GROUND, p.y);
+      o.position.set(p.x, this.gnd(p.x, p.y), p.y);
       o.rotation.y = -Math.atan2(p.ay, p.ax);
     }
     this.npcs = (g.story?.npcs ?? []).map((n) => {
       const p = P.makePerson(n.type);
       add(p.root);
-      p.root.position.set(n.x, GROUND, n.y);
+      p.root.position.set(n.x, this.gnd(n.x, n.y), n.y);
       (p.marker as THREE.Mesh).material = P.lambert('#ffd36e', '#8a5a10');
       return { ...p, h: Math.random() * 6 };
     });
     this.ribbon = null;
     if (g.story?.ribbon) {
       this.ribbon = add(P.makeRibbon()) as THREE.Group;
-      this.ribbon.position.set(g.story.ribbon.x, GROUND, g.story.ribbon.y);
+      this.ribbon.position.set(g.story.ribbon.x, this.gnd(g.story.ribbon.x, g.story.ribbon.y), g.story.ribbon.y);
     }
     this.nest = g.nest ? (add(P.makeNest()) as THREE.Group) : null;
-    if (this.nest && g.nest) this.nest.position.set(g.nest.x, GROUND, g.nest.y);
+    if (this.nest && g.nest) this.nest.position.set(g.nest.x, this.gnd(g.nest.x, g.nest.y), g.nest.y);
     add(this.beacon);
+    this.catY = this.gnd(g.cat.x, g.cat.y);
+
+    // traffic lights: three lamps per head, lit in turn by the game clock
+    const list = furnitureOf(g.world).lights;
+    this.lights = null;
+    if (list.length) {
+      const mesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.1, 10), new THREE.MeshBasicMaterial({ fog: true }), list.length * 3);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
+      list.forEach((l, i) => {
+        const ax = Math.cos(l.a), az = Math.sin(l.a);
+        const y = this.gnd(l.x, l.y) + 3.0;
+        q.setFromEuler(e.set(0, Math.atan2(ax, az), 0));
+        for (let k = 0; k < 3; k++) {
+          m.compose(new THREE.Vector3(l.x + ax * 0.2, y + 0.3 - k * 0.3, l.y + az * 0.2), q, one);
+          mesh.setMatrixAt(i * 3 + k, m);
+          mesh.setColorAt(i * 3 + k, new THREE.Color('#222'));
+        }
+      });
+      mesh.computeBoundingSphere();
+      add(mesh);
+      this.lights = { list, mesh };
+    }
 
     // ferries go back and forth between two far apart points of open water
     this.ferries = [];
@@ -210,7 +251,8 @@ export class Stage {
     types.forEach((t, i) => {
       const p = P.makePerson(t);
       const side = (i - 2.5) * 0.75;
-      p.root.position.set(g.cat.x + fx * 3 - fz * side, GROUND, g.cat.y + fz * 3 + fx * side);
+      const px = g.cat.x + fx * 3 - fz * side, pz = g.cat.y + fz * 3 + fx * side;
+      p.root.position.set(px, this.gnd(px, pz), pz);
       p.root.rotation.y = -(this.cam.yaw + Math.PI);
       p.marker.visible = false;
       this.dynamic.add(p.root);
@@ -236,7 +278,10 @@ export class Stage {
     const c = g.cat;
 
     // cat
-    this.cat.root.position.set(c.x, GROUND + c.z, c.y);
+    // the cat steps up and down kerbs and slopes smoothly
+    const floorY = this.gnd(c.x, c.y);
+    this.catY = Math.abs(floorY - this.catY) > 2 ? floorY : this.catY + (floorY - this.catY) * Math.min(1, dt * 16);
+    this.cat.root.position.set(c.x, this.catY + c.z, c.y);
     this.cat.root.rotation.y = -c.heading;
     P.animate(this.cat, c.phase * 1.1, Math.min(1, c.speed / 6), t);
     // standing still for a while the cat sits, washes a paw, then lies down
@@ -258,7 +303,7 @@ export class Stage {
       if (moving) o.h = Math.atan2(my, mx);
       o.px = d.x;
       o.py = d.y;
-      o.a.root.position.set(d.x, GROUND, d.y);
+      o.a.root.position.set(d.x, this.gnd(d.x, d.y), d.y);
       o.a.root.rotation.y = -o.h;
       P.lieDown(o.a, d.st === 'sleep');
       P.animate(o.a, d.phase, moving ? (d.st === 'chase' ? 1 : 0.6) : 0, t + i);
@@ -275,7 +320,7 @@ export class Stage {
       o.px = k.x;
       o.py = k.y;
       o.a.root.visible = k.state !== 'hidden';
-      o.a.root.position.set(k.x, GROUND + (k.state === 'wait' ? Math.abs(Math.sin(t * 3 + i)) * 0.15 : 0), k.y);
+      o.a.root.position.set(k.x, this.gnd(k.x, k.y) + (k.state === 'wait' ? Math.abs(Math.sin(t * 3 + i)) * 0.15 : 0), k.y);
       o.a.root.rotation.y = -o.h;
       P.animate(o.a, k.phase * 1.4, moving ? 1 : 0, t + i * 2);
     });
@@ -300,7 +345,7 @@ export class Stage {
     g.fish.forEach((f, i) => {
       const o = this.fish[i];
       o.root.visible = !f.got && !f.hidden;
-      o.root.position.y = GROUND + (f.z ?? 0);
+      o.root.position.y = this.gnd(f.x, f.y) + (f.z ?? 0);
       o.fish.position.y = 0.6 + Math.sin(t * 2.5 + f.bob) * 0.12;
       o.fish.rotation.y = t * 1.6 + f.bob;
       o.ring.scale.setScalar(1 + Math.sin(t * 3 + f.bob) * 0.08);
@@ -308,7 +353,7 @@ export class Stage {
 
     g.cars.forEach((car, i) => {
       const o = this.cars[i];
-      o.position.set(car.x, GROUND, car.y);
+      o.position.set(car.x, this.gnd(car.x, car.y), car.y);
       o.rotation.y = -Math.atan2(car.hy, car.hx);
     });
 
@@ -337,7 +382,7 @@ export class Stage {
     if (this.nest) this.nest.children[2].visible = !g.story || g.kittens.some((k) => k.state === 'follow');
     const tg = nextTarget(g);
     this.beacon.visible = !!tg && !g.over && hintOn(g);
-    if (tg) this.beacon.position.set(tg.x, 0, tg.y);
+    if (tg) this.beacon.position.set(tg.x, this.gnd(tg.x, tg.y), tg.y);
 
     for (const f of this.ferries) {
       f.t += dt * f.speed;
@@ -349,12 +394,24 @@ export class Stage {
     }
     for (const gl of this.gulls) {
       gl.a += dt * gl.s;
-      gl.g.root.position.set(c.x + Math.cos(gl.a) * gl.r, gl.y + Math.sin(t + gl.r) * 1.5, c.y + Math.sin(gl.a) * gl.r);
+      gl.g.root.position.set(c.x + Math.cos(gl.a) * gl.r, this.catY + gl.y + Math.sin(t + gl.r) * 1.5, c.y + Math.sin(gl.a) * gl.r);
       gl.g.root.rotation.y = -(gl.a + (gl.s > 0 ? Math.PI / 2 : -Math.PI / 2));
       gl.g.root.rotation.x = gl.s > 0 ? -0.25 : 0.25;
       const flap = Math.sin(t * 7 + gl.r) * 0.5;
       gl.g.wings[0].rotation.x = -flap;
       gl.g.wings[1].rotation.x = flap;
+    }
+
+    if (this.lights) {
+      const { list, mesh } = this.lights;
+      const col = new THREE.Color();
+      const OFF = ['#3a1512', '#3a2e10', '#10301a'], ON = ['#ff3b2f', '#ffc21f', '#3dff7a'];
+      list.forEach((l, i) => {
+        const st = lightState(l.group, g.t);
+        const lit = st === 'r' ? 0 : st === 'y' ? 1 : 2;
+        for (let k = 0; k < 3; k++) mesh.setColorAt(i * 3 + k, col.set(k === lit ? ON[k] : OFF[k]));
+      });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
 
     // camera: behind the cat, drifting around to where it walks
@@ -378,12 +435,15 @@ export class Stage {
     this.dist += (Math.min(want, free) - this.dist) * Math.min(1, dt * (free < this.dist ? 12 : 3));
     const d = this.dist;
     const shake = g.shake > 0 ? Math.sin(t * 60) * g.shake * 0.25 : 0;
-    const tx = c.x, ty = 0.75 + c.z * 0.8, tz = c.y;
+    const tx = c.x, ty = this.catY + 0.6 + c.z * 0.8, tz = c.y;
     this.camera.position.set(
       tx + back[0] * d * Math.cos(this.cam.pitch) + shake,
       ty + d * Math.sin(this.cam.pitch) + 0.6,
       tz + back[1] * d * Math.cos(this.cam.pitch),
     );
+    // never under the ground when the street climbs behind the cat
+    const camFloor = heightAt(w, this.camera.position.x, this.camera.position.z) + 0.8;
+    if (this.camera.position.y < camFloor) this.camera.position.y = camFloor;
     // look a little past the cat so the street ahead and the sky fill the screen
     const ahead = 3.5 * (1 - Math.min(1, (this.cam.pitch - 0.2) * 1.4));
     this.camera.lookAt(tx - back[0] * ahead, ty + 0.9, tz - back[1] * ahead);
@@ -404,6 +464,8 @@ export class Stage {
       this.camera.position.set(x, y, z);
       this.camera.lookAt(lx, ly, lz);
     }
+    const cp = this.camera.position, reach = this.map.k > 0.01 ? 1e9 : 430;
+    for (const b of this.culled) b.o.visible = Math.hypot(b.x - cp.x, b.z - cp.z) - b.r < reach;
     this.skyMesh.position.copy(this.camera.position);
     this.skylineMesh.position.set(this.camera.position.x, 55, this.camera.position.z);
   }
@@ -432,7 +494,7 @@ export class Stage {
     const v = new THREE.Vector3();
     const out: { x: number; y: number; kind: 'cat' | 'goal' | 'npc' | 'card' | 'unknown' | 'dog' | 'place'; label: string }[] = [];
     const put = (x: number, y: number, kind: (typeof out)[number]['kind'], label: string) => {
-      v.set(x, GROUND, y).project(this.camera);
+      v.set(x, this.gnd(x, y), y).project(this.camera);
       if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;
       out.push({ x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H, kind, label });
     };
