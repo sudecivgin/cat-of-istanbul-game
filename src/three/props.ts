@@ -3,6 +3,7 @@ import type { CatSkin } from '../game/levels';
 import type { FriendType } from '../game/engine';
 import { materials } from './materials';
 import { faceTexture, FaceLook } from './textures';
+import { carGeos, CAR_PART_COLORS } from './carshape';
 
 // Low-poly stand-ins for the animals, people and vehicles. Models face +x; y is up.
 
@@ -171,6 +172,14 @@ function lathe(key: string, prof: [number, number][], seg = 16) {
   return g;
 }
 const TAPER = new THREE.CylinderGeometry(0.8, 1, 1, 10); // a limb, thinner at the top
+const caps = new Map<string, THREE.BufferGeometry>();
+// A soft limb with round ends, r thick and len long between the ends' centres, along y.
+function cap(r: number, len: number) {
+  const k = `${r.toFixed(3)}:${len.toFixed(3)}`;
+  let g = caps.get(k);
+  if (!g) caps.set(k, (g = new THREE.CapsuleGeometry(r, len, 5, 14)));
+  return g;
+}
 const HALF = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
 
 interface Look {
@@ -252,18 +261,21 @@ export function makePerson(type: FriendType): Person {
 
   // legs and shoes
   for (const z of [0.085, -0.085]) {
-    if (!L.skirt) part(TAPER, L.bottom, 0, 0.47, z * L.slim, 0.072 * L.slim, 0.86, 0.072 * L.slim, body, 0, 0, Math.PI);
-    else part(CYL, '#4a3c3a', 0, 0.12, z * 0.8, 0.04, 0.16, 0.04, body);
-    part(SPHERE, L.shoes, 0.04, 0.055, z, 0.12, 0.05, 0.055, body);
-    part(SPHERE, L.sole, 0.045, 0.02, z, 0.13, 0.022, 0.06, body);
+    if (!L.skirt) {
+      part(cap(0.08 * L.slim, 0.34), L.bottom, 0, 0.66, z * L.slim, 1, 1, 1, body); // thigh
+      part(cap(0.064 * L.slim, 0.36), L.bottom, 0.005, 0.3, z * L.slim, 1, 1, 1, body); // shin
+    } else part(cap(0.042, 0.3), L.skin, 0, 0.25, z * 0.8, 1, 1, 1, body);
+    // round, chunky shoes
+    part(cap(0.058, 0.12), L.shoes, 0.045, 0.065, z * (L.skirt ? 0.8 : L.slim), 1, 1, 1.1, body, 0, 0, Math.PI / 2);
+    part(SPHERE, L.sole, 0.05, 0.02, z * (L.skirt ? 0.8 : L.slim), 0.13, 0.022, 0.065, body);
   }
   // hips and torso: narrow waist, fuller chest, sloping shoulders
   const sl = L.slim;
-  part(lathe('hips', [[0.001, 0.84], [0.15, 0.85], [0.165, 0.95], [0.14, 1.04]]), L.bottom, 0, 0, 0, 0.75 * sl, 1, sl, body);
-  if (L.skirt) part(lathe('skirt', [[0.15, 1.02], [0.18, 0.85], [0.24, 0.5], [0.27, 0.15], [0.001, 0.15]]), L.bottom, 0, 0, 0, 0.92 * sl, 1, sl, body);
-  if (sl < 0.9) part(lathe('torsoF', [[0.15, 1.0], [0.12, 1.1], [0.16, 1.24], [0.165, 1.32], [0.15, 1.41], [0.07, 1.47], [0.001, 1.48]]), L.top, 0, 0, 0, 0.78 * sl, 1, sl, body);
-  else part(lathe('torso', [[0.14, 1.0], [0.135, 1.08], [0.165, 1.22], [0.175, 1.33], [0.15, 1.42], [0.07, 1.47], [0.001, 1.48]]), L.top, 0, 0, 0, 0.72 * sl, 1, sl, body);
-  if (L.vest) part(lathe('vest', [[0.15, 1.02], [0.145, 1.1], [0.172, 1.22], [0.18, 1.32], [0.12, 1.41]]), L.vest, 0, 0, 0, 0.74, 1, 1.02, body);
+  part(lathe('hips', [[0.001, 0.8], [0.1, 0.81], [0.15, 0.85], [0.165, 0.95], [0.14, 1.04]], 28), L.bottom, 0, 0, 0, 0.75 * sl, 1, sl, body);
+  if (L.skirt) part(lathe('skirt', [[0.15, 1.02], [0.18, 0.85], [0.24, 0.5], [0.27, 0.2], [0.26, 0.16], [0.001, 0.15]], 28), L.bottom, 0, 0, 0, 0.92 * sl, 1, sl, body);
+  if (sl < 0.9) part(lathe('torsoF', [[0.15, 1.0], [0.12, 1.1], [0.16, 1.24], [0.165, 1.32], [0.15, 1.41], [0.11, 1.455], [0.05, 1.475], [0.001, 1.48]], 28), L.top, 0, 0, 0, 0.78 * sl, 1, sl, body);
+  else part(lathe('torso', [[0.14, 1.0], [0.135, 1.08], [0.165, 1.22], [0.175, 1.33], [0.15, 1.42], [0.11, 1.46], [0.05, 1.475], [0.001, 1.48]], 28), L.top, 0, 0, 0, 0.72 * sl, 1, sl, body);
+  if (L.vest) part(lathe('vest', [[0.15, 1.02], [0.145, 1.1], [0.172, 1.22], [0.18, 1.32], [0.12, 1.41]], 28), L.vest, 0, 0, 0, 0.74, 1, 1.02, body);
   if (L.apron) part(BOX, L.apron, 0.11, 0.86, 0, 0.02, 0.36, 0.24, body);
   if (L.backpack) part(BOX, L.backpack, -0.17, 1.2, 0, 0.13, 0.3, 0.26, body);
 
@@ -274,15 +286,15 @@ export function makePerson(type: FriendType): Person {
     sh.position.set(0, 1.37, 0.175 * sgn * L.slim);
     sh.rotation.x = -0.1 * sgn;
     body.add(sh);
-    part(SPHERE, L.top, 0, -0.01, 0, 0.046 * (L.slim < 0.9 ? 0.85 : 1), 0.04, 0.046 * (L.slim < 0.9 ? 0.85 : 1), sh);
     const ar = L.slim < 0.9 ? 0.82 : 1;
-    part(TAPER, L.top, 0, -0.15, 0, 0.055 * ar, 0.3, 0.055 * ar, sh, 0, 0, Math.PI);
+    part(cap(0.055 * ar, 0.26), L.top, 0, -0.15, 0, 1, 1, 1, sh); // upper arm, rounded into the shoulder
     const el = new THREE.Group();
     el.position.y = -0.3;
     el.rotation.z = 0.25;
     sh.add(el);
-    part(TAPER, L.slim < 0.8 ? L.skin : L.top, 0, -0.13, 0, 0.045 * ar, 0.27, 0.045 * ar, el, 0, 0, Math.PI);
-    part(SPHERE, L.skin, 0, -0.3, 0, 0.042 * ar, 0.058, 0.032 * ar, el);
+    part(cap(0.047 * ar, 0.22), L.slim < 0.8 ? L.skin : L.top, 0, -0.13, 0, 1, 1, 1, el);
+    part(SPHERE, L.skin, 0.005, -0.3, 0, 0.05 * ar, 0.062, 0.04 * ar, el); // a soft mitten hand
+    part(SPHERE, L.skin, 0.035, -0.285, 0, 0.018, 0.03, 0.018, el, 0, 0, -0.5); // thumb
     if (sgn > 0 && L.tote) {
       part(BOX, L.tote, -0.03, -0.38, 0.065, 0.24, 0.26, 0.04, sh);
       part(BOX, L.tote, -0.03, -0.12, 0.055, 0.02, 0.28, 0.012, sh); // strap over the shoulder
@@ -300,13 +312,13 @@ export function makePerson(type: FriendType): Person {
   }
 
   // neck and head
-  part(CYL, L.skin, 0, 1.5, 0, 0.045, 0.1, 0.045, body);
+  part(cap(0.045, 0.08), L.skin, 0, 1.52, 0, 1, 1, 1, body);
   const head = new THREE.Group();
-  head.position.y = 1.62;
+  head.position.y = 1.65;
   body.add(head);
-  head.scale.setScalar(L.head);
+  head.scale.setScalar(L.head * 1.25); // a slightly big head, as in an animated film
   const prof = (k: number) => HEAD_PROFILE.map(([r, y]) => [r * k, y] as [number, number]);
-  part(lathe('head', prof(1), 20), L.skin, 0, 0, 0, 1, 1, 0.9, head);
+  part(lathe('head', prof(1), 28), L.skin, 0, 0, 0, 1, 1, 0.9, head);
   // the painted face sits on the front of the egg
   const face = new THREE.Mesh(
     new THREE.LatheGeometry(prof(1.004).map(([r, y]) => new THREE.Vector2(r, y)), 20, Math.PI / 2 - 0.45 * Math.PI, 0.9 * Math.PI),
@@ -314,7 +326,7 @@ export function makePerson(type: FriendType): Person {
   );
   face.scale.set(1, 1, 0.9);
   head.add(face);
-  part(SPHERE, L.skin, 0.087, -0.022, 0, 0.011, 0.02, 0.01, head); // nose
+  part(SPHERE, L.skin, 0.088, -0.02, 0, 0.017, 0.02, 0.016, head); // a round button nose
   for (const z of [1, -1]) {
     part(SPHERE, L.skin, -0.005, 0.0, z * 0.083, 0.017, 0.027, 0.012, head); // ears
     if (L.earrings) part(SPHERE, '#e3bd4f', -0.002, -0.03, z * 0.086, 0.008, 0.008, 0.008, head);
@@ -404,15 +416,14 @@ export function makeNest() {
 
 export function makeCar(color: string) {
   const root = new THREE.Group();
-  part(BOX, color, 0, 0.62, 0, 4.2, 0.75, 1.75, root);
-  part(BOX, color, -0.25, 1.28, 0, 2.2, 0.6, 1.6, root);
-  part(BOX, '#2b3a4a', -0.25, 1.26, 0, 2.24, 0.42, 1.64, root);
-  part(BOX, '#2b3a4a', -0.25, 1.26, 0, 1.6, 0.42, 1.66, root);
-  for (const [x, z] of [[1.35, 0.8], [1.35, -0.8], [-1.35, 0.8], [-1.35, -0.8]]) {
-    part(CYL, '#1c1c1c', x, 0.34, z, 0.34, 0.24, 0.34, root, Math.PI / 2, 0, 0);
+  for (const { part: k, geo } of carGeos(true)) {
+    const m = new THREE.Mesh(geo, k === 'paint' ? lambert(color) : k === 'lamp' ? lambert(CAR_PART_COLORS.lamp, '#6b5a2a') : lambert(CAR_PART_COLORS[k]));
+    root.add(m);
   }
-  for (const s of [1, -1]) part(BOX, '#fff6d8', 2.1, 0.7, 0.6 * s, 0.05, 0.16, 0.3, root);
-  if (color === '#f2c14e') part(BOX, '#222222', -0.2, 1.65, 0, 0.5, 0.18, 0.7, root);
+  if (color === '#f2c14e') {
+    part(SPHERE, '#2a2a2a', -0.35, 1.42, 0, 0.32, 0.12, 0.42, root); // the taxi sign
+    part(SPHERE, '#fff2b0', -0.35, 1.47, 0, 0.26, 0.08, 0.34, root);
+  }
   shadow(root, 4.8, 2.3);
   return root;
 }

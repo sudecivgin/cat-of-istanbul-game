@@ -14,6 +14,7 @@ export interface MapData {
   grid: { w: number; h: number; data: string };
   walk?: { w: number; h: number; data: string }; // pavement cells, same layout as grid
   elev?: { step: number; cols: number; rows: number; data: string }; // ground height in decimetres
+  region?: { x0: number; y0: number; step: number; n: number; data: string }; // the wider city: metres, below 0 is sea
   ground: { size: number; cols: number; rows: number; cells: Record<string, Rings[]>[] };
 }
 
@@ -29,6 +30,7 @@ export interface World {
   grid: Uint8Array; // 1 = building or water, 1 m cells
   walk: Uint8Array; // 1 = raised pavement
   elev: { step: number; cols: number; rows: number; h: Float32Array } | null;
+  region: { x0: number; y0: number; step: number; n: number; h: Int16Array } | null;
   roads: Road[];
   spots: Spot[];
 }
@@ -80,7 +82,14 @@ export function buildWorld(data: MapData): World {
     }
     return { cls, pts, cum, len: cum[cum.length - 1] };
   });
-  const world: World = { data, w: data.w, h: data.h, gw, gh, grid, walk, elev, roads, spots: [] };
+  let region: World['region'] = null;
+  if (data.region) {
+    const raw = inflate(b64(data.region.data));
+    const h = new Int16Array(data.region.n * data.region.n);
+    for (let i = 0; i < h.length; i++) h[i] = (raw[i * 2] | (raw[i * 2 + 1] << 8)) << 16 >> 16;
+    region = { x0: data.region.x0, y0: data.region.y0, step: data.region.step, n: data.region.n, h };
+  }
+  const world: World = { data, w: data.w, h: data.h, gw, gh, grid, walk, elev, region, roads, spots: [] };
   roads.forEach((r, ri) => {
     if (r.cls === 'main') return;
     for (let s = 3; s < r.len; s += 7) {
@@ -230,4 +239,17 @@ export const CURB = 0.14; // how far the pavement stands above the road
 export function onWalk(w: World, x: number, y: number) {
   const ix = Math.floor(x), iy = Math.floor(y);
   return ix >= 0 && iy >= 0 && ix < w.gw && iy < w.gh && w.walk[iy * w.gw + ix] === 1;
+}
+
+// Height of the wider city around the map (metres; below zero is sea), or null past its edge.
+export function regionAt(w: World, x: number, y: number) {
+  const r = w.region;
+  if (!r) return null;
+  const fx = (x - r.x0) / r.step, fy = (y - r.y0) / r.step;
+  if (fx < 0 || fy < 0 || fx > r.n - 1.001 || fy > r.n - 1.001) return null;
+  const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+  const i = iy * r.n + ix;
+  const a = r.h[i] + (r.h[i + 1] - r.h[i]) * tx;
+  const b = r.h[i + r.n] + (r.h[i + r.n + 1] - r.h[i + r.n]) * tx;
+  return a + (b - a) * ty;
 }

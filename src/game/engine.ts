@@ -167,7 +167,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   });
 
   const mains = world.roads.map((r, i) => ({ r, i })).filter((o) => o.r.cls === 'main' && o.r.len > 60);
-  const carColors = ['#f2c14e', '#e8eef2', '#d64545', '#3d6fb6', '#2f3640', '#e8eef2', '#7bb661'];
+  const carColors = ['#f2c14e', '#e8eef2', '#d64545', '#3d6fb6', '#8fc3cf', '#e8eef2', '#7bb661'];
   const cars: Car[] = mains.length
     ? Array.from({ length: level.cars }, (_, i) => {
       const o = mains[Math.floor(rnd() * mains.length)];
@@ -184,7 +184,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   for (const b of furn.bins) perches.push({ x: b.x, y: b.y, ax: b.ax, ay: b.ay, hl: 0.62, hw: 0.55, h: 1.12, kind: 'bin' });
   for (const c of furn.parked) {
     // bonnet, roof and boot of a parked car
-    for (const [o, hl, hw, h] of [[1.41, 0.59, 0.85, 0.95], [-0.25, 1.07, 0.76, 1.45], [-1.66, 0.34, 0.85, 0.95]]) {
+    for (const [o, hl, hw, h] of [[1.4, 0.55, 0.8, 0.98], [-0.4, 0.8, 0.62, 1.38], [-1.62, 0.3, 0.8, 1.04]]) {
       perches.push({ x: c.x + c.ax * o, y: c.y + c.ay * o, ax: c.ax, ay: c.ay, hl, hw, h, kind: 'car' });
     }
   }

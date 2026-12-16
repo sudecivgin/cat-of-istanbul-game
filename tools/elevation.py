@@ -16,11 +16,11 @@ URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 CACHE = os.path.join(os.path.expanduser("~"), ".cache", "cat-of-istanbul-dem")
 
 
-def tile(x, y):
+def tile(x, y, z=Z):
     os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, f"{Z}-{x}-{y}.png")
+    path = os.path.join(CACHE, f"{z}-{x}-{y}.png")
     if not os.path.exists(path):
-        with urllib.request.urlopen(URL.format(z=Z, x=x, y=y), timeout=60) as r:
+        with urllib.request.urlopen(URL.format(z=z, x=x, y=y), timeout=60) as r:
             data = r.read()
         with open(path, "wb") as f:
             f.write(data)

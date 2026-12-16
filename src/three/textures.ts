@@ -279,7 +279,7 @@ export function faceTexture(f: FaceLook) {
   const ell = (cu: number, cv: number, ru: number, rv: number) => (u: number, v: number) => ((u - cu) / ru) ** 2 + ((v - cv) / rv) ** 2 < 1;
   const add = (col: RGB, a: number, inside: Layer['inside']) => layers.push({ col, a, inside });
   const eyeV = 0.545, eyeDU = 0.135;
-  const eW = f.child ? 0.062 : 0.056, eH = f.child ? 0.034 : 0.026;
+  const eW = f.child ? 0.07 : 0.064, eH = f.child ? 0.046 : 0.038; // big, round cartoon eyes
   // soft shading at the temples and under the cheekbones
   for (const s of [-1, 1]) {
     add(shadowC, 0.18, ell(0.5 + s * 0.42, 0.5, 0.12, 0.3));
@@ -293,14 +293,14 @@ export function faceTexture(f: FaceLook) {
       const x = (u - cu) / eW;
       if (Math.abs(x) >= 1) return false;
       const top = eH * (1 - x * x) * (1 + 0.25 * x * s); // a little higher toward the outer corner
-      const bot = eH * 0.75 * (1 - x * x);
+      const bot = eH * 0.9 * (1 - x * x);
       return v < eyeV + top && v > eyeV - bot;
     };
     add([246, 244, 240], 1, almond);
-    const ir = f.child ? 0.026 : 0.021;
+    const ir = f.child ? 0.033 : 0.028;
     add(hex(f.iris), 1, (u, v) => almond(u, v) && (u - cu) ** 2 + ((v - eyeV) * 1.1) ** 2 < ir * ir);
     add([18, 12, 10], 1, (u, v) => almond(u, v) && (u - cu) ** 2 + (v - eyeV) ** 2 < (ir * 0.45) ** 2);
-    add([255, 255, 255], 0.95, ell(cu + 0.008, eyeV + 0.008, 0.0055, 0.006));
+    add([255, 255, 255], 0.95, ell(cu + 0.01, eyeV + 0.011, 0.008, 0.009));
     // upper lid line
     const lidW = f.lashes ? 0.009 : 0.005;
     add(f.lashes ? [30, 20, 18] : mix(skin, [40, 25, 20], 0.7), 1, (u, v) => {
@@ -526,5 +526,28 @@ export function pavingTexture() {
       img.set(x, y, grey(shade[row * 4 + col] * g * (0.97 + rnd() * 0.05)), 0);
     }
   }
+  return img.texture();
+}
+
+// The city seen from far away: a carpet of small roofs and the streets between them.
+export function carpetTexture() {
+  const img = new Img(128, 128);
+  const rnd = mulberry(9);
+  img.rect(0, 0, 128, 128, (x, y) => grey(Math.round(226 + (x * 7 + y * 13) % 9)));
+  const roofs: RGB[] = [hex('#c76a45'), hex('#b9573a'), hex('#d0805a'), hex('#e9e2d6'), hex('#d8d2c6'), hex('#a95238')];
+  for (let i = 0; i < 260; i++) {
+    const w = 5 + Math.floor(rnd() * 7), h = 4 + Math.floor(rnd() * 6);
+    const x0 = Math.floor(rnd() * 128), y0 = Math.floor(rnd() * 128);
+    const c = roofs[Math.floor(rnd() * roofs.length)];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const shade = y < h / 2 ? 1 : 0.86; // the two slopes of a roof
+        img.set((x0 + x) % 128, (y0 + y) % 128, [Math.round(c[0] * shade), Math.round(c[1] * shade), Math.round(c[2] * shade)]);
+      }
+    }
+  }
+  // a few straight streets
+  for (const y of [20, 61, 103]) img.rect(0, y, 128, y + 2, grey(205));
+  for (const x of [37, 90]) img.rect(x, 0, x + 2, 128, grey(205));
   return img.texture();
 }

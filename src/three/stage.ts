@@ -16,7 +16,7 @@ const FOG = '#f1bf9f';
 const GROUND = 0.19; // top of the street surfaces above the ground
 
 function sky() {
-  const geo = new THREE.SphereGeometry(1500, 48, 24);
+  const geo = new THREE.SphereGeometry(25000, 48, 24);
   const pos = geo.getAttribute('position');
   const cols: number[] = [];
   const stops: [number, THREE.Color][] = [
@@ -97,7 +97,7 @@ export class Stage {
   private dist = 6.2;
   private catY = 0;
   private lights: { list: Light[]; mesh: THREE.InstancedMesh } | null = null;
-  private culled: { o: THREE.Object3D; x: number; z: number; r: number }[] = [];
+  private culled: { o: THREE.Object3D; x: number; z: number; r: number; reach: number }[] = [];
   private pose: P.CatPose = { sit: 0, lie: 0, groom: 0, air: 0, up: false };
   // the map: the camera rises over the district, north up; drag to move it, pinch or buttons to zoom
   map = { on: false, k: 0, x: 0, z: 0, h: 170 };
@@ -105,8 +105,8 @@ export class Stage {
   constructor(level: LevelDef, aspect: number) {
     const s = this.scene;
     s.background = new THREE.Color(FOG);
-    s.fog = new THREE.Fog(FOG, 70, 340);
-    this.camera = new THREE.PerspectiveCamera(aspect < 1 ? 68 : 52, aspect, 0.5, 2200);
+    s.fog = new THREE.Fog(FOG, 300, 18000); // a light haze: the far shores are still in view
+    this.camera = new THREE.PerspectiveCamera(aspect < 1 ? 68 : 52, aspect, 0.5, 30000);
     s.add(this.skyMesh, this.skylineMesh);
     s.add(new THREE.HemisphereLight('#ffe3c6', '#8c7a68', 2.3));
     const sun = new THREE.DirectionalLight('#ffc994', 2.7);
@@ -114,13 +114,15 @@ export class Stage {
     s.add(sun);
     this.city = cityFor(level);
     s.add(this.city.group);
+    // with the real city all around, the painted skyline is not needed
+    if (getWorld(level).region) this.skylineMesh.visible = false;
     s.add(this.dynamic);
     // the town's blocks far beyond the fog are skipped each frame
     for (const o of this.city.group.children) {
       const m = o as THREE.Mesh;
       const bs = m.geometry?.boundingSphere;
       if (!bs || bs.radius > 260 || (o as THREE.InstancedMesh).isInstancedMesh) continue;
-      this.culled.push({ o, x: bs.center.x, z: bs.center.z, r: bs.radius });
+      this.culled.push({ o, x: bs.center.x, z: bs.center.z, r: bs.radius, reach: o.userData.reach ?? 1000 });
     }
   }
 
@@ -256,6 +258,21 @@ export class Stage {
       p.root.rotation.y = -(this.cam.yaw + Math.PI);
       p.marker.visible = false;
       this.dynamic.add(p.root);
+    });
+  }
+
+  // Debug: three cars side by side in front of the camera, turned three-quarters on.
+  debugCars() {
+    const g = this.game;
+    if (!g) return;
+    const fx = Math.cos(this.cam.yaw), fz = Math.sin(this.cam.yaw);
+    ['#e0533d', '#f2c14e', '#4a8fd8'].forEach((c, i) => {
+      const car = P.makeCar(c);
+      const side = (i - 1) * 2.6;
+      const px = g.cat.x + fx * 9 - fz * side, pz = g.cat.y + fz * 9 + fx * side;
+      car.position.set(px, this.gnd(px, pz), pz);
+      car.rotation.y = -(this.cam.yaw + Math.PI * 0.72);
+      this.dynamic.add(car);
     });
   }
 
@@ -464,8 +481,8 @@ export class Stage {
       this.camera.position.set(x, y, z);
       this.camera.lookAt(lx, ly, lz);
     }
-    const cp = this.camera.position, reach = this.map.k > 0.01 ? 1e9 : 430;
-    for (const b of this.culled) b.o.visible = Math.hypot(b.x - cp.x, b.z - cp.z) - b.r < reach;
+    const cp = this.camera.position, all = this.map.k > 0.01;
+    for (const b of this.culled) b.o.visible = all || Math.hypot(b.x - cp.x, b.z - cp.z) - b.r < b.reach;
     this.skyMesh.position.copy(this.camera.position);
     this.skylineMesh.position.set(this.camera.position.x, 55, this.camera.position.z);
   }

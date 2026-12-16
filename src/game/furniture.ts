@@ -17,7 +17,7 @@ export interface Light {
 export interface Crossing { x: number; y: number; ax: number; ay: number; w: number }
 export interface Furniture { lamps: Lamp[]; bins: Bin[]; parked: Parked[]; lights: Light[]; crossings: Crossing[] }
 
-const CAR_COLORS = ['#e8eef2', '#2f3640', '#9aa3ab', '#d64545', '#3d6fb6', '#e8eef2', '#7a8b74', '#c9b28a', '#f2c14e', '#5a3d3a'];
+const CAR_COLORS = ['#f3efe6', '#4a8fd8', '#8fc3cf', '#e0533d', '#3d6fb6', '#f3efe6', '#88b369', '#e8b04a', '#f2c14e', '#c46a8a'];
 
 // Traffic lights: the two directions of a junction take turns, 20 s a round.
 export function lightState(group: number, t: number): 'g' | 'y' | 'r' {
@@ -104,7 +104,7 @@ function build(w: World): Furniture {
     if (r.cls !== 'street' || r.len < 25) return;
     const ps = (Math.floor(rnd() * 2) * 2 - 1);
     for (let s = 9; s < r.len - 9; s += 6.2) {
-      if (rnd() < 0.55) continue;
+      if (rnd() < 0.65) continue;
       const [cx, cy, tx, ty] = pointAt(r, s);
       const nx = -ty * ps, ny = tx * ps;
       const x = cx + nx * 1.3, y = cy + ny * 1.3;

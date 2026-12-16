@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
-import { World, latLonToWorld, blocked, heightAt, CURB } from '../game/world';
+import { World, latLonToWorld, blocked, heightAt, regionAt, CURB } from '../game/world';
+import { buildFar } from './far';
+import { carGeos, CAR_PART_COLORS } from './carshape';
 import { furnitureOf, HALF } from '../game/furniture';
 import { GRAFFITI_CELLS } from './textures';
 import { mulberry } from '../game/iso';
@@ -112,6 +114,12 @@ export function buildCity(level: LevelDef, world: World): City {
     const ox = Math.max(0, -x, x - world.w), oz = Math.max(0, -z, z - world.h);
     const d = Math.hypot(ox, oz);
     if (d === 0) return Hin(x, z);
+    const reg = regionAt(world, x, z);
+    if (reg !== null) {
+      // from the map's own edge to the heights of the wider city
+      const t = Math.min(1, d / 200), k = t * t * (3 - 2 * t);
+      return Hin(x, z) * (1 - k) + Math.max(0, reg) * k;
+    }
     const t = Math.min(1, d / 260);
     return Hin(x, z) * (1 - t * t * (3 - 2 * t));
   };
@@ -564,6 +572,8 @@ export function buildCity(level: LevelDef, world: World): City {
     e: segWater((t) => [W - 3, t * H]),
   };
   const outWater = (x: number, z: number) => {
+    const reg = regionAt(world, x, z);
+    if (reg !== null && (x < 0 || z < 0 || x > W || z > H)) return reg <= 0.4;
     const cx = Math.max(0, Math.min(W - 0.01, x)), cz = Math.max(0, Math.min(H - 0.01, z));
     const sx = Math.floor((cx / W) * SEG), sz = Math.floor((cz / H) * SEG);
     return (z < 0 && sides.n[sx]) || (z > H && sides.s[sx]) || (x < 0 && sides.w[sz]) || (x > W && sides.e[sz]);
@@ -574,10 +584,12 @@ export function buildCity(level: LevelDef, world: World): City {
   const oq = (x0: number, z0: number, x1: number, z1: number, y: number, col: RGB, b: Buf) =>
     b.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], UP, col, [[x0 / 2, z0 / 2], [x1 / 2, z0 / 2], [x1 / 2, z1 / 2], [x0 / 2, z1 / 2]]);
   const NEAR = 300;
-  oq(-FAR, -FAR, W + FAR, -NEAR, -0.12, LAND_OUT, outer);
-  oq(-FAR, H + NEAR, W + FAR, H + FAR, -0.12, LAND_OUT, outer);
-  oq(-FAR, -NEAR, -NEAR, H + NEAR, -0.12, LAND_OUT, outer);
-  oq(W + NEAR, -NEAR, W + FAR, H + NEAR, -0.12, LAND_OUT, outer);
+  if (!world.region) {
+    oq(-FAR, -FAR, W + FAR, -NEAR, -0.12, LAND_OUT, outer);
+    oq(-FAR, H + NEAR, W + FAR, H + FAR, -0.12, LAND_OUT, outer);
+    oq(-FAR, -NEAR, -NEAR, H + NEAR, -0.12, LAND_OUT, outer);
+    oq(W + NEAR, -NEAR, W + FAR, H + NEAR, -0.12, LAND_OUT, outer);
+  }
   // near the map the land rises and falls with the ground inside it
   const BASE = rgb('#e3d6bd');
   const ouv = (x: number, z: number): [number, number] => [x / 2, z / 2];
@@ -594,18 +606,20 @@ export function buildCity(level: LevelDef, world: World): City {
   }
   const outerWater = new Buf();
   const WHITE = rgb('#ffffff');
-  for (let k = 0; k < SEG; k++) {
-    const x0 = (k / SEG) * W, x1 = ((k + 1) / SEG) * W, z0 = (k / SEG) * H, z1 = ((k + 1) / SEG) * H;
-    if (sides.n[k]) oq(x0, -FAR, x1, 0, 0.05, WHITE, outerWater);
-    if (sides.s[k]) oq(x0, H, x1, H + FAR, 0.05, WHITE, outerWater);
-    if (sides.w[k]) oq(-FAR, z0, 0, z1, 0.05, WHITE, outerWater);
-    if (sides.e[k]) oq(W, z0, W + FAR, z1, 0.05, WHITE, outerWater);
+  if (!world.region) {
+    for (let k = 0; k < SEG; k++) {
+      const x0 = (k / SEG) * W, x1 = ((k + 1) / SEG) * W, z0 = (k / SEG) * H, z1 = ((k + 1) / SEG) * H;
+      if (sides.n[k]) oq(x0, -FAR, x1, 0, 0.05, WHITE, outerWater);
+      if (sides.s[k]) oq(x0, H, x1, H + FAR, 0.05, WHITE, outerWater);
+      if (sides.w[k]) oq(-FAR, z0, 0, z1, 0.05, WHITE, outerWater);
+      if (sides.e[k]) oq(W, z0, W + FAR, z1, 0.05, WHITE, outerWater);
+    }
+    // corners next to open water on both sides
+    if (sides.n[0] && sides.w[0]) oq(-FAR, -FAR, 0, 0, 0.05, WHITE, outerWater);
+    if (sides.n[SEG - 1] && sides.e[0]) oq(W, -FAR, W + FAR, 0, 0.05, WHITE, outerWater);
+    if (sides.s[0] && sides.w[SEG - 1]) oq(-FAR, H, 0, H + FAR, 0.05, WHITE, outerWater);
+    if (sides.s[SEG - 1] && sides.e[SEG - 1]) oq(W, H, W + FAR, H + FAR, 0.05, WHITE, outerWater);
   }
-  // corners next to open water on both sides
-  if (sides.n[0] && sides.w[0]) oq(-FAR, -FAR, 0, 0, 0.05, WHITE, outerWater);
-  if (sides.n[SEG - 1] && sides.e[0]) oq(W, -FAR, W + FAR, 0, 0.05, WHITE, outerWater);
-  if (sides.s[0] && sides.w[SEG - 1]) oq(-FAR, H, 0, H + FAR, 0.05, WHITE, outerWater);
-  if (sides.s[SEG - 1] && sides.e[SEG - 1]) oq(W, H, W + FAR, H + FAR, 0.05, WHITE, outerWater);
 
   // made-up houses past the edges of the map on the land sides, so the town does not just stop
   const filler = { tiles: new Buf(), facade: new Buf(), ground: new Buf(), plain: new Buf() };
@@ -719,15 +733,17 @@ export function buildCity(level: LevelDef, world: World): City {
     put(b, BOX, c.x, y, c.y, c.ax, c.ay, 0, 0.09, 0, 1.0, 0.18, 0.8, rgb('#222222'));
   }
 
-  // parked cars: body, glass cabin with a roof, wheels, lights
+  // parked cars: rounded cartoon cars in their own per-block meshes, so the stage can skip the far ones
+  const carBufs = new Map<string, Buf>();
+  const partCol = Object.fromEntries(Object.entries(CAR_PART_COLORS).map(([k, v]) => [k, rgb(v)])) as Record<string, RGB>;
+  const CARG = carGeos();
   for (const c of F.parked) {
-    const b = bufAt(c.x, c.y, 'plain'), y = Hin(c.x, c.y) + 0.15, col = rgb(c.color);
-    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 0, 0.58, 0, 4.0, 0.62, 1.7, col);
-    put(b, BOX, c.x, y, c.y, c.ax, c.ay, -0.25, 1.13, 0, 2.15, 0.5, 1.5, rgb('#2a3440'));
-    put(b, BOX, c.x, y, c.y, c.ax, c.ay, -0.25, 1.41, 0, 2.0, 0.08, 1.46, col);
-    for (const u of [1.3, -1.3]) put(b, BOX, c.x, y, c.y, c.ax, c.ay, u, 0.32, 0, 0.62, 0.62, 1.78, rgb('#1d1d1d')); // a pair of wheels
-    put(b, BOX, c.x, y, c.y, c.ax, c.ay, 2.0, 0.66, 0, 0.04, 0.14, 1.4, rgb('#f4efe0'));
-    put(b, BOX, c.x, y, c.y, c.ax, c.ay, -2.0, 0.66, 0, 0.04, 0.14, 1.4, rgb('#a02a22'));
+    const key = `${Math.floor(c.x / BLOCK)},${Math.floor(c.y / BLOCK)}`;
+    let b = carBufs.get(key);
+    if (!b) carBufs.set(key, (b = new Buf()));
+    const m = mat(c.x, Hin(c.x, c.y) + 0.15, c.y, 1, 1, 1, -Math.atan2(c.ay, c.ax));
+    const col = rgb(c.color);
+    for (const { part: k, geo } of CARG) b.add(geo, m, k === 'paint' ? col : partCol[k]);
   }
 
   // zebra crossings in front of the traffic lights
@@ -762,9 +778,16 @@ export function buildCity(level: LevelDef, world: World): City {
     }
   }
   group.add(new THREE.Mesh(outer.geometry(), mats.cobble));
+  for (const b of carBufs.values()) {
+    const m = new THREE.Mesh(b.geometry(), mats.plain);
+    m.userData.reach = 320;
+    group.add(m);
+  }
   if (!glow.empty) group.add(new THREE.Mesh(glow.geometry(), mats.glow));
   if (!graffiti.empty) group.add(new THREE.Mesh(graffiti.geometry(), mats.graffiti));
   if (!outerWater.empty) group.add(new THREE.Mesh(outerWater.geometry(), mats.water));
+  // the rest of the city, out to the horizon
+  group.add(buildFar(world, { x0: -NEAR, z0: -NEAR, x1: W + NEAR, z1: H + NEAR }, level.seed));
   for (const k of Object.keys(filler) as (keyof typeof filler)[]) {
     if (!filler[k].empty) group.add(new THREE.Mesh(filler[k].geometry(), mats[k]));
   }

@@ -37,7 +37,7 @@
     "web": "expo start --web",
     "postinstall": "node tools/copy-canvaskit.js",
     "typecheck": "tsc --noEmit",
-    "maps": "for d in balat cihangir kadikoy uskudar sultanahmet; do python3 tools/osm2game.py data/osm/$d.osm assets/maps/$d.json && python3 tools/elevation.py assets/maps/$d.json; done"
+    "maps": "for d in balat cihangir kadikoy uskudar sultanahmet; do python3 tools/osm2game.py data/osm/$d.osm assets/maps/$d.json && python3 tools/elevation.py assets/maps/$d.json && python3 tools/region.py assets/maps/$d.json; done"
   },
   "private": true
 }
