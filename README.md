@@ -24,10 +24,6 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 |---|---|---|
 | ![Yukarıdan Balat haritası](docs/screenshots/3d-7-harita.png) | ![Mahalleliler](docs/screenshots/3d-8-mahalleli.png) | ![Çizgi film tarzı arabalar](docs/screenshots/3d-9-arabalar.png) |
 
-| Ana ekran | Semtler |
-|---|---|
-| ![Ana ekran](docs/screenshots/1-ana-ekran.png) | ![Semtler](docs/screenshots/2-semtler.png) |
-
 ## Oyun
 
 - Her semt, OpenStreetMap'ten alınmış gerçek sokaklar ve binalarla 3D olarak kurulur: kiremit çatılı, cumbalı, renkli sıvalı evler; kubbeli ve minareli camiler; Haliç, vapurlar, martılar ve gün batımı.
