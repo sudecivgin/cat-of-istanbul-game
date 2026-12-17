@@ -4,6 +4,7 @@ import { mulberry } from '../game/iso';
 import { Buf, RGB, V3, rgb, scale, mixRGB, proto, mat } from './geom';
 import { carpetTexture } from './textures';
 import { materials } from './materials';
+import { galataModel, maidenModel } from './landmarks';
 
 // The city around the playable map, far away: the sea, the hills covered with houses, the Bosphorus
 // with its bridges, the big mosques and towers. Coarse, but in the right places.
@@ -54,47 +55,6 @@ const MARKS: Mark[] = [
   { kind: 'cluster', lat: 41.1100, lon: 29.0200, n: 9, lo: 60, hi: 160, spread: 400 }, // Maslak
   { kind: 'cluster', lat: 40.9920, lon: 29.1230, n: 10, lo: 60, hi: 180, spread: 450 }, // Ataşehir
 ];
-
-// ---- landmark models, shared with the map itself; k makes them larger than life when far away
-
-const LM_CYL = () => proto('lmcyl', () => new THREE.CylinderGeometry(1, 1, 1, 18));
-const LM_OCT = () => proto('lmoct', () => new THREE.CylinderGeometry(1, 1, 1, 8));
-const LM_CONE = () => proto('lmcone', () => new THREE.ConeGeometry(1, 1, 18));
-const LM_BOX = () => proto('box', () => new THREE.BoxGeometry(1, 1, 1));
-
-// Galata Tower: a round stone tower with rows of windows, a gallery and a tall lead cone.
-export function galataTower(b: Buf, x: number, g: number, z: number, k = 1) {
-  const S = rgb('#d3bb92'), D = rgb('#8a7457'), LEADC = rgb('#56677a'), LIGHT = rgb('#efe6d3');
-  const C = LM_CYL(), CO = LM_CONE();
-  b.add(C, mat(x, g + 3 * k, z, 9.4 * k, 6 * k, 9.4 * k), scale(S, 0.9));
-  b.add(C, mat(x, g + 24 * k, z, 8.6 * k, 42 * k, 8.6 * k), S);
-  for (const f of [12, 19, 26, 33, 40]) b.add(C, mat(x, g + f * k, z, 8.66 * k, 1.3 * k, 8.66 * k), D); // the rows of windows
-  b.add(C, mat(x, g + 45.5 * k, z, 10.2 * k, 1 * k, 10.2 * k), LIGHT); // the gallery
-  b.add(C, mat(x, g + 46.5 * k, z, 10.1 * k, 1.2 * k, 10.1 * k), D); // its railing
-  b.add(C, mat(x, g + 50 * k, z, 8 * k, 7 * k, 8 * k), S);
-  b.add(C, mat(x, g + 50.5 * k, z, 8.06 * k, 2.6 * k, 8.06 * k), D); // arched windows of the top floor
-  b.add(CO, mat(x, g + (53.5 + 8.5) * k, z, 8.8 * k, 17 * k, 8.8 * k), LEADC);
-  b.add(C, mat(x, g + 71.5 * k, z, 0.35 * k, 2 * k, 0.35 * k), rgb('#d9b25a'));
-}
-
-// Maiden's Tower: a small island with a white stone building and its lead-roofed tower.
-export function maidenTower(b: Buf, x: number, g: number, z: number, k = 1) {
-  const W = rgb('#f4efe5'), STONEC = rgb('#cdbfa5'), LEADC = rgb('#5e6f80'), RED = rgb('#d23a32');
-  const C = LM_CYL(), O = LM_OCT(), CO = LM_CONE(), B = LM_BOX();
-  b.add(C, mat(x, g - 1, z, 21 * k, 4.6, 19 * k), STONEC); // the island and its quay
-  b.add(C, mat(x, g + 1.6, z, 21.4 * k, 0.6, 19.4 * k), scale(STONEC, 0.85));
-  b.add(B, mat(x - 4 * k, g + 1.3 + 4 * k, z, 20 * k, 8 * k, 12 * k), W);
-  b.add(B, mat(x - 4 * k, g + 1.3 + 8.4 * k, z, 20.6 * k, 0.8 * k, 12.6 * k), LEADC);
-  for (const u of [-10, -4, 2]) b.add(B, mat(x + (u - 1) * k, g + 1.3 + 4.5 * k, z, 1.6 * k, 2.4 * k, 12.1 * k), rgb('#4d6a86')); // windows
-  b.add(B, mat(x + 7 * k, g + 1.3 + 8 * k, z, 8 * k, 16 * k, 8 * k), W); // the tower
-  b.add(B, mat(x + 7 * k, g + 1.3 + 16.3 * k, z, 9 * k, 0.6 * k, 9 * k), STONEC);
-  b.add(O, mat(x + 7 * k, g + 1.3 + 20 * k, z, 3.6 * k, 7 * k, 3.6 * k), W);
-  b.add(O, mat(x + 7 * k, g + 1.3 + 23.3 * k, z, 4.4 * k, 0.5 * k, 4.4 * k), STONEC); // the balcony
-  b.add(CO, mat(x + 7 * k, g + 1.3 + 27.5 * k, z, 4 * k, 8 * k, 4 * k), LEADC);
-  b.add(C, mat(x + 7 * k, g + 1.3 + 32.5 * k, z, 0.18 * k, 2.5 * k, 0.18 * k), rgb('#d9b25a'));
-  b.add(B, mat(x - 12 * k, g + 1.3 + 12 * k, z, 0.12 * k, 7 * k, 0.12 * k), rgb('#e9e9e9')); // flagpole
-  b.add(B, mat(x - 12 * k + 1.2 * k, g + 1.3 + 14.6 * k, z, 2.4 * k, 1.6 * k, 0.08 * k), RED);
-}
 
 export function buildFar(world: World, near: { x0: number; z0: number; x1: number; z1: number }, seed: number) {
   const group = new THREE.Group();
@@ -247,8 +207,12 @@ export function buildFar(world: World, near: { x0: number; z0: number; x1: numbe
       const g = ground(x, z);
       // seen from kilometres away, landmarks are drawn larger than life
       const big = Math.min(1.8, 1 + Math.hypot(Math.max(near.x0 - x, 0, x - near.x1), Math.max(near.z0 - z, 0, z - near.z1)) / 2500);
-      if (m.kind === 'galata') galataTower(plain, x, g, z, big);
-      else if (m.kind === 'maiden') maidenTower(plain, x, 0, z, big);
+      if (m.kind === 'galata' || m.kind === 'maiden') {
+        const o = m.kind === 'galata' ? galataModel() : maidenModel();
+        o.position.set(x, m.kind === 'galata' ? g - 0.3 : 0, z);
+        o.scale.setScalar(m.kind === 'galata' ? big : big * 1.15);
+        group.add(o);
+      }
       else if (m.kind === 'mosque') {
         const mr = m.r * big, mtop = m.top * big, mmh = m.mh * big;
         const wall = m.wall ? rgb(m.wall) : STONE;

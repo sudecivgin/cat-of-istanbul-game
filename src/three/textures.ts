@@ -640,3 +640,131 @@ export function carpetTexture() {
   for (const x of [37, 90]) img.rect(x, 0, x + 2, 128, grey(205));
   return img.texture();
 }
+
+// ---- landmark textures
+
+// Rough coursed stone: rows of blocks of uneven length, each a slightly different shade, in pale mortar.
+function masonry(img: Img, rnd: () => number, x0: number, y0: number, x1: number, y1: number, rowH: number, shades: RGB[], mortar: RGB, vary = 0.12) {
+  for (let y = y0; y < y1; ) {
+    const h = Math.max(2, Math.round(rowH * (0.8 + rnd() * 0.4)));
+    for (let x = x0 - Math.floor(rnd() * rowH * 2); x < x1; ) {
+      const w = Math.max(3, Math.round(rowH * (1.2 + rnd() * 1.6)));
+      const base = shades[Math.floor(rnd() * shades.length)];
+      const k = 1 + (rnd() - 0.5) * vary * 2;
+      for (let yy = y; yy < Math.min(y + h, y1); yy++) {
+        for (let xx = Math.max(x, x0); xx < Math.min(x + w, x1); xx++) {
+          const edge = yy === y || xx === x;
+          const n = 1 + (rnd() - 0.5) * 0.08;
+          img.set(xx, yy, edge ? mortar : (base.map((c) => Math.min(255, c * k * n)) as RGB));
+        }
+      }
+      x += w;
+    }
+    y += h;
+  }
+}
+
+// A window with a round arch on top: a frame of lighter stone around dark glass or an opening.
+function archWindow(img: Img, cx: number, y0: number, w: number, h: number, inner: RGB, frame: RGB, f = 1) {
+  const r = w / 2;
+  const inside = (x: number, y: number, rr: number, hh: number) => {
+    const dx = x - cx;
+    if (Math.abs(dx) > rr) return false;
+    const top = y0 + hh - rr;
+    if (y < y0 || y > y0 + hh) return false;
+    return y <= top || dx * dx + (y - top) ** 2 <= rr * rr;
+  };
+  for (let y = Math.floor(y0 - f); y <= y0 + h + f; y++) {
+    for (let x = Math.floor(cx - r - f); x <= cx + r + f; x++) {
+      if (inside(x, y, r, h)) {
+        const t = (y - y0) / h; // a little lighter towards the top, as glass catches the sky
+        img.set(((x % img.w) + img.w) % img.w, y, mix(inner, mix(inner, [200, 215, 225], 0.35), t * 0.6));
+      } else if (inside(x, y + f, r + f, h + 2 * f)) img.set(((x % img.w) + img.w) % img.w, y, frame);
+    }
+  }
+}
+
+const GALATA_STONE: RGB[] = [hex('#a99b84'), hex('#b3a68f'), hex('#9d927f'), hex('#b8a98c'), hex('#a39785')];
+const GALATA_MORTAR = hex('#cfc5b2');
+
+// The body of Galata Tower, 44 m high and once round it: rubble stone, darker and greener near the
+// ground, with small arched windows in staggered rows, a door, and the band of corbels under the gallery.
+export function galataBodyTexture() {
+  const W = 512, H = 512, pm = H / 44; // pixels per metre up the tower
+  const img = new Img(W, H);
+  const rnd = mulberry(301);
+  masonry(img, rnd, 0, 0, W, H, 5, GALATA_STONE, GALATA_MORTAR);
+  // weathering: darker at the foot, streaks running down
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      const foot = Math.max(0, 1 - y / (pm * 5)) * 0.18;
+      const streak = (Math.sin(x * 0.37) * Math.sin(x * 0.11 + 1.3) > 0.6 ? 0.06 : 0) * (y / H);
+      const k = 1 - foot - streak;
+      img.d[i] *= k; img.d[i + 1] *= k * 1.01; img.d[i + 2] *= k;
+    }
+  }
+  const GLASS = hex('#23292f'), FRAME = hex('#d6ccb8');
+  [8, 14.5, 21, 27.5, 34, 39].forEach((m, row) => {
+    for (let c = 0; c < 8; c++) {
+      const cx = ((c + (row % 2) * 0.5) / 8) * W + 20;
+      archWindow(img, cx, Math.round(m * pm), 9, 20, GLASS, FRAME, 2);
+    }
+  });
+  archWindow(img, W / 2, 0, 18, 40, hex('#3b2a20'), FRAME, 3); // the door
+  // corbels under the gallery: light stone brackets with dark gaps between
+  const cy = Math.round(42.4 * pm);
+  img.rect(0, cy, W, H, hex('#c2b59c'));
+  for (let x = 0; x < W; x += 8) img.rect(x + 5, cy, x + 8, cy + Math.round(1.2 * pm), hex('#5e5446'));
+  return img.texture();
+}
+
+// The top floor of the tower: tall arched windows all the way round.
+export function galataTopTexture() {
+  const W = 512, H = 80;
+  const img = new Img(W, H);
+  const rnd = mulberry(302);
+  masonry(img, rnd, 0, 0, W, H, 5, GALATA_STONE.map((c) => mix(c, [235, 228, 212], 0.15)), GALATA_MORTAR);
+  for (let c = 0; c < 12; c++) archWindow(img, ((c + 0.5) / 12) * W, 12, 20, 50, hex('#2c3a47'), hex('#e3dac8'), 3);
+  img.rect(0, H - 5, W, H, hex('#d8cdb7'));
+  return img.texture();
+}
+
+// Iron railing: thin bars between two rails, see-through between them.
+export function railingTexture() {
+  const W = 32, H = 32;
+  const img = new Img(W, H);
+  const IRON = hex('#2b2c2e');
+  img.rect(0, 0, W, H, IRON, 0);
+  img.rect(0, 0, W, 3, IRON);
+  img.rect(0, H - 4, W, H, IRON);
+  for (let x = 0; x < W; x += 8) img.rect(x, 0, x + 2, H, IRON);
+  const t = img.texture();
+  t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  return t;
+}
+
+// Lead roofing: grey sheets with lighter seams running up to the top.
+export function leadTexture() {
+  const W = 256, H = 64;
+  const img = new Img(W, H);
+  const rnd = mulberry(303);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) img.set(x, y, grey(0.4 + rnd() * 0.04 + (x % 16 < 1 ? 0.1 : 0)));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    img.d[i] *= 0.95; img.d[i + 1] *= 1.0; img.d[i + 2] *= 1.08; // a cool blue-grey
+  }
+  return img.texture();
+}
+
+// One bay of the Maiden's Tower, 3 m wide and 4 m high: whitewashed stone and an arched window.
+export function maidenWallTexture() {
+  const W = 72, H = 96;
+  const img = new Img(W, H);
+  const rnd = mulberry(304);
+  masonry(img, rnd, 0, 0, W, H, 5, [hex('#efe9dd'), hex('#e9e2d3'), hex('#f3eee4')], hex('#d9d1c1'), 0.04);
+  archWindow(img, W / 2, 24, 22, 50, hex('#2e4153'), hex('#faf7f0'), 3);
+  img.rect(0, 0, W, 3, hex('#cfc6b5')); // a plinth line at the foot of each storey
+  return img.texture();
+}

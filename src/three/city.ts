@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
 import { World, latLonToWorld, blocked, heightAt, regionAt, CURB } from '../game/world';
-import { buildFar, galataTower, maidenTower } from './far';
+import { buildFar } from './far';
+import { galataModel, maidenModel } from './landmarks';
 import { carGeos, CAR_PART_COLORS } from './carshape';
 import { furnitureOf, HALF } from '../game/furniture';
 import { GRAFFITI_CELLS } from './textures';
@@ -436,11 +437,6 @@ export function buildCity(level: LevelDef, world: World): City {
   });
   Buf.lift = 0;
 
-  for (const m of models) {
-    const b = bufAt(m.x, m.z, 'plain');
-    if (m.kind === 'galata') galataTower(b, m.x, Hin(m.x, m.z) - 0.3, m.z, 1);
-    else maidenTower(b, m.x, 0, m.z, 1.15);
-  }
 
   // ---------------------------------------------------------------- ground
   const { size, cols, cells } = data.ground;
@@ -776,6 +772,12 @@ export function buildCity(level: LevelDef, world: World): City {
   };
   const leafyGeo = lowTree('#5f9a45', '#76b052'), judasGeo = lowTree('#e58fb8', '#f2a9c9');
   const group = new THREE.Group();
+  for (const m of models) {
+    const o = m.kind === 'galata' ? galataModel() : maidenModel();
+    o.position.set(m.x, m.kind === 'galata' ? Hin(m.x, m.z) - 0.3 : 0, m.z);
+    if (m.kind === 'maiden') o.scale.setScalar(1.15);
+    group.add(o);
+  }
   // one instanced mesh per type and per block of the town, so the far blocks can be skipped
   const forest = (geo: THREE.BufferGeometry, pts: number[]) => {
     if (!pts.length) return;
