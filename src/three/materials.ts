@@ -25,6 +25,7 @@ export interface Materials {
   cobble: THREE.Material;
   paving: THREE.Material;
   asphalt: THREE.Material;
+  yard: THREE.Material;
   plain: THREE.Material;
   water: THREE.Material;
   glow: THREE.Material;
@@ -45,6 +46,7 @@ export function materials(): Materials {
     cobble: tinted(T.cobbleTexture(), 'cobble'),
     paving: tinted(T.pavingTexture(), 'paving'),
     asphalt: tinted(T.asphaltTexture(), 'asphalt'),
+    yard: tinted(T.yardTexture(), 'yard'),
     plain: new THREE.MeshLambertMaterial({ vertexColors: true }),
     water: new THREE.MeshPhongMaterial({
       color: '#3f7891', specular: '#ffd2a0', shininess: 70, emissive: '#16303f',

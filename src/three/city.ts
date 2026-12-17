@@ -428,11 +428,12 @@ export function buildCity(level: LevelDef, world: World): City {
     water: { mat: 'water', y: 0.05, col: rgb('#ffffff'), uv: 0 },
     green: { mat: 'plain', y: 0.07, col: rgb('#86a85e'), uv: 0 },
     pitch: { mat: 'plain', y: 0.09, col: rgb('#6f9a4e'), uv: 0 },
-    plaza: { mat: 'cobble', y: 0.11, col: rgb('#e0cfae'), uv: 2 },
-    path: { mat: 'cobble', y: 0.13, col: rgb('#e3d2b0'), uv: 1.6 },
-    street: { mat: 'cobble', y: 0.15, col: rgb('#c4b59c'), uv: 2 },
+    // as on a map: grey asphalt roads, paved squares and footpaths, stone steps
+    plaza: { mat: 'paving', y: 0.11, col: rgb('#ddd4c4'), uv: 2 },
+    path: { mat: 'paving', y: 0.13, col: rgb('#d6ccba'), uv: 1.6 },
+    street: { mat: 'asphalt', y: 0.15, col: rgb('#7b7672'), uv: 4 },
     steps: { mat: 'cobble', y: 0.17, col: rgb('#d6cab4'), uv: 1 },
-    main: { mat: 'asphalt', y: 0.19, col: rgb('#6a6562'), uv: 4 },
+    main: { mat: 'asphalt', y: 0.19, col: rgb('#66625f'), uv: 4 },
     walk: { mat: 'paving', y: 0.15 + CURB, col: rgb('#d9d3c8'), uv: 1.6 },
   };
   const KERB = rgb('#bdb6ab');
@@ -591,8 +592,8 @@ export function buildCity(level: LevelDef, world: World): City {
     oq(W + NEAR, -NEAR, W + FAR, H + NEAR, -0.12, LAND_OUT, outer);
   }
   // near the map the land rises and falls with the ground inside it
-  const BASE = rgb('#e3d6bd');
-  const ouv = (x: number, z: number): [number, number] => [x / 2, z / 2];
+  const BASE = rgb('#c9c4ba'); // light concrete grey, as the blank blocks on a map
+  const ouv = (x: number, z: number): [number, number] => [x / 6, z / 6];
   for (let gx = -NEAR; gx < W + NEAR; gx += 20) {
     for (let gz = -NEAR; gz < H + NEAR; gz += 20) {
       const x1 = Math.min(gx + 20, W + NEAR), z1 = Math.min(gz + 20, H + NEAR);
@@ -777,7 +778,7 @@ export function buildCity(level: LevelDef, world: World): City {
       group.add(new THREE.Mesh(bufs[k].geometry(), mats[k]));
     }
   }
-  group.add(new THREE.Mesh(outer.geometry(), mats.cobble));
+  group.add(new THREE.Mesh(outer.geometry(), mats.yard));
   for (const b of carBufs.values()) {
     const m = new THREE.Mesh(b.geometry(), mats.plain);
     m.userData.reach = 320;

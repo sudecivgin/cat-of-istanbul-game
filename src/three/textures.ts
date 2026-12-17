@@ -187,10 +187,57 @@ export function cobbleTexture() {
   return img.texture();
 }
 
+// Smooth value noise that wraps around an n-pixel tile, for soft patches.
+function wrapNoise(n: number, cells: number, seed: number) {
+  const rnd = mulberry(seed);
+  const g = Array.from({ length: cells * cells }, () => rnd());
+  const at = (i: number, j: number) => g[((j + cells) % cells) * cells + ((i + cells) % cells)];
+  return (x: number, y: number) => {
+    const fx = (x / n) * cells, fy = (y / n) * cells;
+    const i = Math.floor(fx), j = Math.floor(fy);
+    const u = fx - i, v = fy - j, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    return (at(i, j) * (1 - su) + at(i + 1, j) * su) * (1 - sv) + (at(i, j + 1) * (1 - su) + at(i + 1, j + 1) * su) * sv;
+  };
+}
+
+// Asphalt, 4 m square: fine grit, worn lighter patches, a darker repair patch and a thin crack.
 export function asphaltTexture() {
-  const img = new Img(64, 64);
+  const N = 128;
+  const img = new Img(N, N);
   const rnd = mulberry(51);
-  img.rect(0, 0, 64, 64, () => grey(0.86 + rnd() * 0.14), 0);
+  const wear = wrapNoise(N, 4, 52), wear2 = wrapNoise(N, 9, 53);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const w = 0.6 * wear(x, y) + 0.4 * wear2(x, y);
+      let v = 0.88 + (w - 0.5) * 0.16 + (rnd() - 0.5) * 0.12;
+      if (rnd() < 0.03) v += 0.12; // light stones in the mix
+      img.set(x, y, grey(v), 0);
+    }
+  }
+  // a patched rectangle where the road was dug up
+  img.rect(70, 18, 112, 44, () => grey(0.8 + rnd() * 0.06), 0);
+  // a crack wandering across
+  let cx = 10, cy = 90;
+  for (let k = 0; k < 70; k++) {
+    img.set(((cx % N) + N) % N, ((cy % N) + N) % N, grey(0.62), 0);
+    cx += 1;
+    cy += rnd() < 0.5 ? (rnd() < 0.5 ? -1 : 1) : 0;
+  }
+  return img.texture();
+}
+
+// Open ground between the houses, 6 m square: packed earth and old concrete, with grit.
+export function yardTexture() {
+  const N = 128;
+  const img = new Img(N, N);
+  const rnd = mulberry(71);
+  const big = wrapNoise(N, 3, 72), mid = wrapNoise(N, 8, 73);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const v = 0.92 + (big(x, y) - 0.5) * 0.08 + (mid(x, y) - 0.5) * 0.06 + (rnd() - 0.5) * 0.05;
+      img.set(x, y, grey(v), 0);
+    }
+  }
   return img.texture();
 }
 
