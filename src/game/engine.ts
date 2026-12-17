@@ -632,7 +632,7 @@ export function update(g: Game, dt: number, input: Input) {
     // distance from the cat to the car's centre line
     const px = c.x - car.x, py = c.y - car.y;
     const along = Math.max(-2.1, Math.min(2.1, px * hx + py * hy));
-    if (!hold && c.z < 0.9 && d2(c.x, c.y, car.x + hx * along, car.y + hy * along) < 1.5) hurt(g, 'Dikkat, araba!', car.x, car.y);
+    if (!hold && c.z < 0.9 && d2(c.x, c.y, car.x + hx * along, car.y + hy * along) < 1.5) { if (c.inv <= 0 && !g.over) g.events.push('horn'); hurt(g, 'Dikkat, araba!', car.x, car.y); }
   }
 
   for (const f of g.floaters) f.t += dt;
@@ -658,6 +658,7 @@ function giveCard(g: Game, id: string) {
   if (st.cards.includes(id)) return;
   st.cards.push(id);
   st.queue.push({ kind: 'card', id });
+  g.events.push('card');
   gain(g, g.cat.x, g.cat.y, 50, '#7fd1ff');
 }
 

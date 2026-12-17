@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, useWindowDimensions, Platform, GestureResponderEvent } from 'react-native';
+import { play, startLoops, stopLoops, soundOn, setSound, onSoundChange, type Fx } from '../sound';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GLView, ExpoWebGLRenderingContext } from 'expo-gl';
 import * as THREE from 'three';
@@ -42,6 +43,12 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 const SHORT: Record<MissionKey, string> = { fish: 'Balık', friend: 'Dost', landmark: 'Keşif', kitten: 'Yavru' };
 
 // The game in 3D: three.js draws into an expo-gl surface; the controls and panels are React Native views.
+// game events (engine.ts) to sounds (sound.ts)
+const SFX: Record<string, Fx> = {
+  meow: 'meow', fish: 'fish', jump: 'jump', hurt: 'hurt', bark: 'bark', horn: 'horn',
+  friend: 'friend', landmark: 'landmark', card: 'card', win: 'win', lose: 'lose',
+};
+
 export function Game3DScreen(props: {
   level: LevelDef; rank: number; skin: string; hasNext: boolean;
   onFinish: (o: Outcome) => void; onCard?: (id: string) => void; onExit: () => void; onNext: () => void;
@@ -68,6 +75,12 @@ export function Game3DScreen(props: {
   const [pins, setPins] = useState<Pin[]>([]);
   const mapTouch = useRef<{ id: number; x: number; y: number } | null>(null);
   const pinch = useRef<number | null>(null);
+  const [sound, setSoundState] = useState(soundOn());
+  useEffect(() => {
+    startLoops();
+    const off = onSoundChange(setSoundState);
+    return () => { off(); stopLoops(); };
+  }, []);
   if (stage.current) stage.current.zoom = zoom;
 
   const onContextCreate = (ctx: ExpoWebGLRenderingContext) => {
@@ -139,6 +152,12 @@ export function Game3DScreen(props: {
           setHud(snap(g, st));
           go('story');
         }
+        // sounds for what happened this frame
+        if (g.events.length) {
+          const heard = new Set(g.events);
+          g.events.length = 0;
+          for (const ev of heard) if (ev in SFX) play(SFX[ev]);
+        }
         st.update(dt, time, stick);
         r.render(st.scene, st.camera);
         ctx.endFrameEXP();
@@ -189,7 +208,6 @@ export function Game3DScreen(props: {
   }, []);
 
   // Touch: drag anywhere for the joystick, hold the round button to run.
-  const sprintZone = (x: number, y: number) => x > width - 120 && y > height - 170 - insets.bottom;
   const onTouch = (e: GestureResponderEvent, kind: 'start' | 'move' | 'end') => {
     const t = touches.current;
     if (phaseRef.current === 'map') {
@@ -215,10 +233,7 @@ export function Game3DScreen(props: {
       const id = Number(tc.identifier);
       const x = tc.pageX, y = tc.pageY;
       if (kind === 'start') {
-        if (sprintZone(x, y)) {
-          t.sprint = id;
-          input.current.sprint = true;
-        } else if (x > width * 0.5) {
+        if (x > width * 0.5) {
           if (!look.current) look.current = { id, x, y };
         } else if (t.stick === null) {
           t.stick = id;
@@ -249,10 +264,6 @@ export function Game3DScreen(props: {
           setStick(null);
           input.current.dx = 0;
           input.current.dy = 0;
-        }
-        if (id === t.sprint) {
-          t.sprint = null;
-          input.current.sprint = false;
         }
       }
     }
@@ -337,6 +348,9 @@ export function Game3DScreen(props: {
                 {[0, 1, 2].map((i) => <View key={i} style={[s.mapFold, { transform: [{ skewY: i % 2 ? '-14deg' : '14deg' }] }]} />)}
               </View>
             </Pressable>
+            <Pressable accessibilityLabel={sound ? 'Sesi kapat' : 'Sesi aç'} hitSlop={10} onPress={() => setSound(!sound)} style={s.round}>
+              <Text style={s.speaker}>{sound ? '♪' : '–'}</Text>
+            </Pressable>
             <Pressable accessibilityLabel="Kamera uzaklığı" hitSlop={10} onPress={() => setZoom((z) => (z === 1 ? 1.9 : z > 1 ? 0.7 : 1))} style={s.round}>
               <View style={[s.lens, { width: zoom > 1 ? 8 : zoom < 1 ? 16 : 12, height: zoom > 1 ? 8 : zoom < 1 ? 16 : 12 }]} />
             </Pressable>
@@ -394,10 +408,16 @@ export function Game3DScreen(props: {
       )}
 
       {phase === 'play' && hud && (
-        <View pointerEvents="none" style={[s.sprint, { bottom: insets.bottom + 40 }]}>
-          <View style={[s.sprintRing, input.current.sprint && s.sprintOn]}>
+        <View pointerEvents="box-none" style={[s.sprint, { bottom: insets.bottom + 40 }]}>
+          {/* KOŞ is a switch: tap once to run, tap again to walk */}
+          <Pressable
+            accessibilityLabel={input.current.sprint ? 'Yürü' : 'Koş'}
+            hitSlop={8}
+            onPressIn={() => { input.current.sprint = !input.current.sprint; play('tap'); setHud((h) => (h ? { ...h } : h)); }}
+            style={[s.sprintRing, input.current.sprint && s.sprintOn]}
+          >
             <Text style={[s.sprintText, input.current.sprint && { color: COLORS.ink }]}>KOŞ</Text>
-          </View>
+          </Pressable>
           <View style={s.stamina}>
             <View style={[s.staminaFill, { width: `${Math.round(hud.stamina * 100)}%` }]} />
           </View>
@@ -722,6 +742,7 @@ const s = StyleSheet.create({
     maxWidth: 300, marginTop: 4,
   },
   toastText: { color: COLORS.ink, fontFamily: FONTS.medium, fontSize: 13, textAlign: 'center' },
+  speaker: { color: '#fff', fontSize: 17, fontFamily: 'Inter_600SemiBold', marginTop: -1 },
   stickBase: { position: 'absolute', width: 96, height: 96, borderRadius: 48, borderWidth: HAIR, borderColor: 'rgba(255,255,255,0.75)', backgroundColor: 'rgba(24,16,12,0.1)' },
   stickKnob: { position: 'absolute', width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.85)' },
   sprint: { position: 'absolute', right: 26, alignItems: 'center', gap: 8 },

@@ -517,13 +517,7 @@ export class Stage {
       this.sun.target.updateMatrixWorld();
     }
 
-    // camera: behind the cat, drifting around to where it walks
-    if (c.moving && t - this.cam.lastDrag > 1.2) {
-      const fwd = Math.max(0, -stick.dy);
-      let dh = c.heading - this.cam.yaw;
-      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-      this.cam.yaw += dh * Math.min(1, dt * 1.6 * fwd);
-    }
+    // the camera turns only when the player drags it: walking never swings it around
     const want = this.cam.dist * this.zoom;
     // pull in when a building is in the way
     const back = [-Math.cos(this.cam.yaw), -Math.sin(this.cam.yaw)];
@@ -537,10 +531,9 @@ export class Stage {
     }
     this.dist += (Math.min(want, free) - this.dist) * Math.min(1, dt * (free < this.dist ? 12 : 3));
     const d = this.dist;
-    const shake = g.shake > 0 ? Math.sin(t * 60) * g.shake * 0.25 : 0;
     const tx = c.x, ty = this.catY + 0.6 + c.z * 0.8, tz = c.y;
     this.camera.position.set(
-      tx + back[0] * d * Math.cos(this.cam.pitch) + shake,
+      tx + back[0] * d * Math.cos(this.cam.pitch),
       ty + d * Math.sin(this.cam.pitch) + 0.6,
       tz + back[1] * d * Math.cos(this.cam.pitch),
     );

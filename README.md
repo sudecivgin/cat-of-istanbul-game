@@ -34,7 +34,8 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 - Boğaz canlıdır: turkuaz su dalgalanıp akar; konteyner gemileri, vapurlar, yatlar ve motorbotlar arkalarında köpük izi bırakarak gidip gelir. Kıyılarda kum şeridi, sokaklarda ve parklarda binlerce ağaç (erguvanlar dahil) var; güneş binalara, ağaçlara ve kediye gölge düşürür.
 - Simge yapılar gerçek renk ve dokusuyla modellenmiştir: taş örgülü, kemerli pencereli, korkuluklu ve kurşun külahlı Galata Kulesi; adacığı, kayaları, kubbesi ve bayrağıyla Kız Kulesi.
 - İnsanlar ve arabalar animasyon filmi tarzındadır: yumuşak hatlı, iri gözlü mahalleliler; yuvarlak, renkli arabalar.
-- Kamera kedinin arkasından takip eder. Ekranın solunda sürükleyerek yürünür, sağında sürükleyerek etrafa bakılır.
+- Kamera kedinin arkasından takip eder ve sadece sen çevirince döner: ekranın solunda sürükleyerek yürünür, sağında sürükleyerek etrafa bakılır. **KOŞ** bir anahtardır: bir dokunuşla koşmaya başlarsın, bir daha dokununca yürürsün. Telefon tarayıcısında oynarken sayfa kaymaz, yakınlaşmaz.
+- Sesler: miyav, balık, zıplama, köpek havlaması, araba kornası, dostluk, keşif ve kartpostal sesleri; arkada dalga ve martı sesi ile hicaz makamında ud ve def ezgisi. Üstteki ♪ düğmesi sesi açıp kapatır. Seslerin hepsi kodla üretilir.
 - Kedi gibi davranırsın: **ZIPLA** ile sokak kenarındaki kasaların, alçak duvarların, bankların, çöp konteynerlerinin ve park etmiş arabaların (kaput, tavan, bagaj) üstüne çıkarsın. Yüksekteyken köpekler yetişemez, arabalar çarpamaz; kasa yığınlarının tepesinde bonus balık bekler. Durunca kedi oturur, patisini yalar, sonra yatar. **miyav** mahalleliyi yanına çağırır, ama yakında uyuyan köpeği de uyandırır.
 - **Harita** düğmesi kamerayı semtin tepesine kaldırır (kuzey yukarıda): sen, hedef, hikâyedeki kişiler, bulunan ve bulunmayan kartpostal yerleri ve köpekler işaretlidir. Sürükleyerek gezilir, iki parmakla yakınlaşılır.
 - Görevler: balık topla, mahalleliyle dost ol, gerçek yerleri keşfet (Kırmızı Mektep, Galata Kulesi, Kız Kulesi, Ayasofya…), kayıp yavruları yuvaya götür.
@@ -100,11 +101,13 @@ src/three/props.ts       kedi (pozlarıyla), köpek, mahalleli, kasa/duvar/bank,
 src/three/stage.ts       gökyüzü, ışık, takip kamerası, harita kamerası, hareketli nesneler
 src/screens/Game3DScreen.tsx  3D oyun ekranı, dokunmatik kontroller, konuşma, kartpostal, yarışma, harita
 src/screens/NotebookScreen.tsx  İstanbul Defteri: bulunan kartpostallar
+src/sound.ts             ses efektleri, ortam sesi ve müzik (expo-audio), ses açma/kapama
 src/game/scene.ts, render.ts, sprites.ts  eski 2D izometrik çizim (ana ekran ve harita kartları)
 src/screens/             ana ekran, semtler, oyun ekranları
 tools/osm2game.py        .osm dosyasını oyun haritasına (assets/maps/*.json) çevirir: binalar, yollar, kaldırımlar
 tools/elevation.py       semtin yükseklik verisini ekler (8 m aralıkla)
 tools/region.py          semtin çevresindeki 26 km'lik araziyi ve denizi ekler (100 m aralıkla)
+tools/sounds.py          oyunun seslerini ve müziğini üretir (assets/sounds)
 data/osm/                OpenStreetMap'ten indirilen ham veriler
 ```
 
