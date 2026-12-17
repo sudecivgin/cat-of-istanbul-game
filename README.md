@@ -4,17 +4,21 @@ A mobile game where you explore real Istanbul neighborhoods as a street cat, bui
 
 Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap verisiyle hazırlanmış bir mobil oyun. React Native (Expo) ile iOS ve Android için yazıldı. Oyun 3D: three.js ile expo-gl üzerinde çiziliyor; menüler Skia ile.
 
-| Balat sokakları | Haliç | Fethiye Camii |
+| Kadıköy'de cadde | Cihangir'den Boğaz | Boğaz Köprüsü |
 |---|---|---|
-| ![Balat sokakları](docs/screenshots/3d-1-sokak.png) | ![Haliç](docs/screenshots/3d-2-halic.png) | ![Fethiye Camii](docs/screenshots/3d-3-fethiye.png) |
+| ![Asfalt cadde, yaya geçidi ve trafik ışığı](docs/screenshots/3d-10-cadde.png) | ![Çatıların üstünden Boğaz ve köprü](docs/screenshots/3d-11-bogaz.png) | ![Boğaz Köprüsü ve vapurlar](docs/screenshots/3d-12-kopru.png) |
+
+| Balat yukarıdan | Haliç | Fethiye Camii |
+|---|---|---|
+| ![Balat'a yukarıdan bakış](docs/screenshots/3d-13-balat-yukaridan.png) | ![Haliç](docs/screenshots/3d-2-halic.png) | ![Fethiye Camii](docs/screenshots/3d-3-fethiye.png) |
 
 | Hikâye | Kartpostal | Duvarın üstünde |
 |---|---|---|
 | ![Melek Teyze ile konuşma](docs/screenshots/3d-4-hikaye.png) | ![Balat kartpostalı](docs/screenshots/3d-5-kartpostal.png) | ![Duvara çıkmış kedi](docs/screenshots/3d-6-duvar.png) |
 
-| Harita | Mahalleli | Abla |
+| Harita | Mahalleli | Arabalar |
 |---|---|---|
-| ![Yukarıdan Balat haritası](docs/screenshots/3d-7-harita.png) | ![Mahalleliler](docs/screenshots/3d-8-mahalleli.png) | ![Abla yakından](docs/screenshots/3d-9-abla.png) |
+| ![Yukarıdan Balat haritası](docs/screenshots/3d-7-harita.png) | ![Mahalleliler](docs/screenshots/3d-8-mahalleli.png) | ![Çizgi film tarzı arabalar](docs/screenshots/3d-9-arabalar.png) |
 
 | Ana ekran | Semtler |
 |---|---|
@@ -22,9 +26,14 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 
 ## Oyun
 
-- Her semt, OpenStreetMap'ten alınmış gerçek sokaklar ve binalarla 3D olarak kurulur: kiremit çatılı, cumbalı, renkli sıvalı evler; kubbeli ve minareli camiler; arnavut kaldırımı, Haliç, vapurlar, martılar ve gün batımı.
+- Her semt, OpenStreetMap'ten alınmış gerçek sokaklar ve binalarla 3D olarak kurulur: kiremit çatılı, cumbalı, renkli sıvalı evler; kubbeli ve minareli camiler; Haliç, vapurlar, martılar ve gün batımı.
+- Sokaklar haritadaki gibidir: gri asfalt yollar (ana caddelerde kesik şerit çizgisi), iki yanda bordürle yükseltilmiş kaldırımlar, taş döşeli yaya yolları ve meydanlar, merdivenli sokaklarda arnavut kaldırımı.
+- Sokak hayatı: lambalar, çöp konteynerleri, kaldırım kenarına park etmiş arabalar, duvarlarda grafitiler; ana cadde kavşaklarında yaya geçitleri ve sırayla yanan trafik ışıkları. Arabalar kırmızıda ve öndeki arabanın arkasında durur.
+- Zemin gerçek yükseklik verisiyle inip çıkar: Balat'ın, Cihangir'in yokuşları gerçek eğimindedir.
+- Semtin dışında şehir ufka kadar sürer: semtin çevresindeki 26 km'lik alan gerçek araziyle kurulur. Boğaz, Haliç, Marmara ve karşı kıyılar gerçek yerlerindedir; uzakta Süleymaniye, Sultanahmet, Ayasofya, Çamlıca camileri, Galata ve Kız Kulesi, iki Boğaz köprüsü ve vapurlar görünür.
+- İnsanlar ve arabalar animasyon filmi tarzındadır: yumuşak hatlı, iri gözlü mahalleliler; yuvarlak, renkli arabalar.
 - Kamera kedinin arkasından takip eder. Ekranın solunda sürükleyerek yürünür, sağında sürükleyerek etrafa bakılır.
-- Kedi gibi davranırsın: **ZIPLA** ile sokak kenarındaki kasaların, alçak duvarların ve bankların üstüne çıkarsın. Yüksekteyken köpekler yetişemez, arabalar çarpamaz; kasa yığınlarının tepesinde bonus balık bekler. Durunca kedi oturur, patisini yalar, sonra yatar. **miyav** mahalleliyi yanına çağırır, ama yakında uyuyan köpeği de uyandırır.
+- Kedi gibi davranırsın: **ZIPLA** ile sokak kenarındaki kasaların, alçak duvarların, bankların, çöp konteynerlerinin ve park etmiş arabaların (kaput, tavan, bagaj) üstüne çıkarsın. Yüksekteyken köpekler yetişemez, arabalar çarpamaz; kasa yığınlarının tepesinde bonus balık bekler. Durunca kedi oturur, patisini yalar, sonra yatar. **miyav** mahalleliyi yanına çağırır, ama yakında uyuyan köpeği de uyandırır.
 - **Harita** düğmesi kamerayı semtin tepesine kaldırır (kuzey yukarıda): sen, hedef, hikâyedeki kişiler, bulunan ve bulunmayan kartpostal yerleri ve köpekler işaretlidir. Sürükleyerek gezilir, iki parmakla yakınlaşılır.
 - Görevler: balık topla, mahalleliyle dost ol, gerçek yerleri keşfet (Kırmızı Mektep, Galata Kulesi, Kız Kulesi, Ayasofya…), kayıp yavruları yuvaya götür.
 - Köpekler devriye gezer ya da uyur (yanından koşarsan uyanır); ana caddelerde araba trafiği var.
@@ -76,18 +85,23 @@ Tarayıcıda W/S ve yukarı/aşağı okları ile ileri-geri, A/D ile yana yürü
 ```
 App.tsx                  ekranlar arası geçiş, ilerleme kaydı
 src/game/levels.ts       semtler, görevler, rütbeler, kediler
-src/game/world.ts        harita verisini okuma, çarpışma ızgarası, yol bulma
+src/game/world.ts        harita verisini okuma, çarpışma ızgarası, kaldırımlar, yükseklik, yol bulma
+src/game/furniture.ts    sokak eşyaları: lambalar, konteynerler, park etmiş arabalar, trafik ışıkları, yaya geçitleri
 src/game/engine.ts       oyun kuralları (kedi, zıplama, köpekler, arabalar, görevler, hikâye adımları, puan)
 src/game/story.ts        hikâyeler, kartpostallar ve yarışma soruları
-src/three/city.ts        3D şehir: binalar, çatılar, cumbalar, camiler, zemin, su, ağaçlar
-src/three/textures.ts    cephe, kiremit, kaldırım ve yüz dokuları (kodla üretilir)
+src/three/city.ts        3D şehir: binalar, çatılar, cumbalar, camiler, yollar, kaldırımlar, sokak eşyaları, su, ağaçlar
+src/three/far.ts         semtin dışındaki şehir: arazi, deniz, uzak evler, camiler, kuleler, köprüler, vapurlar
+src/three/carshape.ts    yuvarlak çizgi film arabası (hareket eden ve park etmiş arabalar için)
+src/three/textures.ts    cephe, kiremit, asfalt, kaldırım, grafiti ve yüz dokuları (kodla üretilir)
 src/three/props.ts       kedi (pozlarıyla), köpek, mahalleli, kasa/duvar/bank, balık, araba, vapur, martı modelleri
 src/three/stage.ts       gökyüzü, ışık, takip kamerası, harita kamerası, hareketli nesneler
 src/screens/Game3DScreen.tsx  3D oyun ekranı, dokunmatik kontroller, konuşma, kartpostal, yarışma, harita
 src/screens/NotebookScreen.tsx  İstanbul Defteri: bulunan kartpostallar
 src/game/scene.ts, render.ts, sprites.ts  eski 2D izometrik çizim (ana ekran ve harita kartları)
 src/screens/             ana ekran, semtler, oyun ekranları
-tools/osm2game.py        .osm dosyasını oyun haritasına (assets/maps/*.json) çevirir
+tools/osm2game.py        .osm dosyasını oyun haritasına (assets/maps/*.json) çevirir: binalar, yollar, kaldırımlar
+tools/elevation.py       semtin yükseklik verisini ekler (8 m aralıkla)
+tools/region.py          semtin çevresindeki 26 km'lik araziyi ve denizi ekler (100 m aralıkla)
 data/osm/                OpenStreetMap'ten indirilen ham veriler
 ```
 
@@ -101,8 +115,12 @@ pip install shapely pillow numpy
 npm run maps
 ```
 
+Yükseklik verisi internetten (AWS Terrain Tiles) indirilir ve `~/.cache/cat-of-istanbul-dem` klasöründe saklanır.
+
 ## Harita verisi / Map data
 
 Harita verisi © [OpenStreetMap katkıda bulunanlar](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/) lisansı altında.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [ODbL](https://opendatacommons.org/licenses/odbl/).
+
+Yükseklik verisi / Elevation data: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, AWS Open Data); kaynakları ve atıfları [burada](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
