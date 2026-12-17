@@ -4,9 +4,13 @@ A mobile game where you explore real Istanbul neighborhoods as a street cat, bui
 
 Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap verisiyle hazırlanmış bir mobil oyun. React Native (Expo) ile iOS ve Android için yazıldı. Oyun 3D: three.js ile expo-gl üzerinde çiziliyor; menüler Skia ile.
 
-| Kadıköy'de cadde | Cihangir'den Boğaz | Boğaz Köprüsü |
+| Kadıköy'de cadde | Üsküdar'dan Boğaz | Boğaz Köprüsü |
 |---|---|---|
-| ![Asfalt cadde, yaya geçidi ve trafik ışığı](docs/screenshots/3d-10-cadde.png) | ![Çatıların üstünden Boğaz ve köprü](docs/screenshots/3d-11-bogaz.png) | ![Boğaz Köprüsü ve vapurlar](docs/screenshots/3d-12-kopru.png) |
+| ![Asfalt cadde, yaya geçidi ve trafik ışığı](docs/screenshots/3d-10-cadde.png) | ![Boğaz, köprü ve iz bırakan gemi](docs/screenshots/3d-11-bogaz.png) | ![Boğaz Köprüsü ve vapurlar](docs/screenshots/3d-12-kopru.png) |
+
+| Galata Kulesi | Kız Kulesi | Boğaz yukarıdan |
+|---|---|---|
+| ![Taş dokulu Galata Kulesi, korkuluk ve kurşun külah](docs/screenshots/3d-14-galata.png) | ![Adacığıyla Kız Kulesi](docs/screenshots/3d-15-kiz-kulesi.png) | ![Kıyı şeridi, Kız Kulesi ve köprü](docs/screenshots/3d-16-bogaz-yukaridan.png) |
 
 | Balat yukarıdan | Haliç | Fethiye Camii |
 |---|---|---|
@@ -31,6 +35,8 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 - Sokak hayatı: lambalar, çöp konteynerleri, kaldırım kenarına park etmiş arabalar, duvarlarda grafitiler; ana cadde kavşaklarında yaya geçitleri ve sırayla yanan trafik ışıkları. Arabalar kırmızıda ve öndeki arabanın arkasında durur.
 - Zemin gerçek yükseklik verisiyle inip çıkar: Balat'ın, Cihangir'in yokuşları gerçek eğimindedir.
 - Semtin dışında şehir ufka kadar sürer: semtin çevresindeki 26 km'lik alan gerçek araziyle kurulur. Boğaz, Haliç, Marmara ve karşı kıyılar gerçek yerlerindedir; uzakta Süleymaniye, Sultanahmet, Ayasofya, Çamlıca camileri, Galata ve Kız Kulesi, iki Boğaz köprüsü ve vapurlar görünür.
+- Boğaz canlıdır: turkuaz su dalgalanıp akar; konteyner gemileri, vapurlar, yatlar ve motorbotlar arkalarında köpük izi bırakarak gidip gelir. Kıyılarda kum şeridi, sokaklarda ve parklarda binlerce ağaç (erguvanlar dahil) var; güneş binalara, ağaçlara ve kediye gölge düşürür.
+- Simge yapılar gerçek renk ve dokusuyla modellenmiştir: taş örgülü, kemerli pencereli, korkuluklu ve kurşun külahlı Galata Kulesi; adacığı, kayaları, kubbesi ve bayrağıyla Kız Kulesi.
 - İnsanlar ve arabalar animasyon filmi tarzındadır: yumuşak hatlı, iri gözlü mahalleliler; yuvarlak, renkli arabalar.
 - Kamera kedinin arkasından takip eder. Ekranın solunda sürükleyerek yürünür, sağında sürükleyerek etrafa bakılır.
 - Kedi gibi davranırsın: **ZIPLA** ile sokak kenarındaki kasaların, alçak duvarların, bankların, çöp konteynerlerinin ve park etmiş arabaların (kaput, tavan, bagaj) üstüne çıkarsın. Yüksekteyken köpekler yetişemez, arabalar çarpamaz; kasa yığınlarının tepesinde bonus balık bekler. Durunca kedi oturur, patisini yalar, sonra yatar. **miyav** mahalleliyi yanına çağırır, ama yakında uyuyan köpeği de uyandırır.
@@ -90,8 +96,9 @@ src/game/furniture.ts    sokak eşyaları: lambalar, konteynerler, park etmiş a
 src/game/engine.ts       oyun kuralları (kedi, zıplama, köpekler, arabalar, görevler, hikâye adımları, puan)
 src/game/story.ts        hikâyeler, kartpostallar ve yarışma soruları
 src/three/city.ts        3D şehir: binalar, çatılar, cumbalar, camiler, yollar, kaldırımlar, sokak eşyaları, su, ağaçlar
-src/three/far.ts         semtin dışındaki şehir: arazi, deniz, uzak evler, camiler, kuleler, köprüler, vapurlar
+src/three/far.ts         semtin dışındaki şehir: arazi, deniz, uzak evler, camiler, kuleler, köprüler, gemiler
 src/three/carshape.ts    yuvarlak çizgi film arabası (hareket eden ve park etmiş arabalar için)
+src/three/landmarks.ts   dokulu Galata Kulesi ve Kız Kulesi modelleri
 src/three/textures.ts    cephe, kiremit, asfalt, kaldırım, grafiti ve yüz dokuları (kodla üretilir)
 src/three/props.ts       kedi (pozlarıyla), köpek, mahalleli, kasa/duvar/bank, balık, araba, vapur, martı modelleri
 src/three/stage.ts       gökyüzü, ışık, takip kamerası, harita kamerası, hareketli nesneler
