@@ -3,6 +3,7 @@ import { World, regionAt, latLonToWorld } from '../game/world';
 import { mulberry } from '../game/iso';
 import { Buf, RGB, V3, rgb, scale, mixRGB, proto, mat } from './geom';
 import { carpetTexture } from './textures';
+import { materials } from './materials';
 
 // The city around the playable map, far away: the sea, the hills covered with houses, the Bosphorus
 // with its bridges, the big mosques and towers. Coarse, but in the right places.
@@ -16,7 +17,7 @@ function mats() {
       land: new THREE.MeshLambertMaterial({ map: carpetTexture(), vertexColors: true }),
       plain: new THREE.MeshLambertMaterial({ vertexColors: true }),
       houses: new THREE.MeshLambertMaterial({ vertexColors: true }),
-      sea: new THREE.MeshPhongMaterial({ color: '#3f7891', specular: '#ffd2a0', shininess: 60, emissive: '#16303f' }),
+      sea: materials().water,
     };
   }
   return farMats;
@@ -25,6 +26,8 @@ function mats() {
 type Mark =
   | { kind: 'mosque'; lat: number; lon: number; r: number; top: number; minarets: number; mh: number; wall?: string }
   | { kind: 'tower'; lat: number; lon: number; r: number; h: number; cone: number; color: string }
+  | { kind: 'galata'; lat: number; lon: number }
+  | { kind: 'maiden'; lat: number; lon: number }
   | { kind: 'bridge'; a: [number, number]; b: [number, number]; deck: number; towers: number }
   | { kind: 'deck'; a: [number, number]; b: [number, number] }
   | { kind: 'mast'; lat: number; lon: number; h: number }
@@ -41,8 +44,8 @@ const MARKS: Mark[] = [
   { kind: 'mosque', lat: 41.0276, lon: 29.0689, r: 17, top: 72, minarets: 6, mh: 107 }, // Çamlıca
   { kind: 'mosque', lat: 41.0473, lon: 29.0270, r: 6, top: 25, minarets: 2, mh: 38 }, // Ortaköy
   { kind: 'mosque', lat: 41.0268, lon: 29.0155, r: 7, top: 28, minarets: 2, mh: 45 }, // Mihrimah, Üsküdar
-  { kind: 'tower', lat: 41.0256, lon: 28.9742, r: 8.5, h: 51, cone: 16, color: '#c9b18a' }, // Galata Kulesi
-  { kind: 'tower', lat: 41.0211, lon: 29.0041, r: 4, h: 18, cone: 6, color: '#f3efe6' }, // Kız Kulesi
+  { kind: 'galata', lat: 41.0256, lon: 28.9742 }, // Galata Kulesi
+  { kind: 'maiden', lat: 41.02111, lon: 29.00408 }, // Kız Kulesi
   { kind: 'mast', lat: 41.0262, lon: 29.0618, h: 220 }, // Çamlıca tower
   { kind: 'bridge', a: [41.0476, 29.0276], b: [41.0431, 29.0391], deck: 64, towers: 165 }, // 15 Temmuz Şehitler Köprüsü
   { kind: 'bridge', a: [41.0918, 29.0561], b: [41.0902, 29.0688], deck: 64, towers: 110 }, // Fatih Sultan Mehmet Köprüsü
@@ -51,6 +54,47 @@ const MARKS: Mark[] = [
   { kind: 'cluster', lat: 41.1100, lon: 29.0200, n: 9, lo: 60, hi: 160, spread: 400 }, // Maslak
   { kind: 'cluster', lat: 40.9920, lon: 29.1230, n: 10, lo: 60, hi: 180, spread: 450 }, // Ataşehir
 ];
+
+// ---- landmark models, shared with the map itself; k makes them larger than life when far away
+
+const LM_CYL = () => proto('lmcyl', () => new THREE.CylinderGeometry(1, 1, 1, 18));
+const LM_OCT = () => proto('lmoct', () => new THREE.CylinderGeometry(1, 1, 1, 8));
+const LM_CONE = () => proto('lmcone', () => new THREE.ConeGeometry(1, 1, 18));
+const LM_BOX = () => proto('box', () => new THREE.BoxGeometry(1, 1, 1));
+
+// Galata Tower: a round stone tower with rows of windows, a gallery and a tall lead cone.
+export function galataTower(b: Buf, x: number, g: number, z: number, k = 1) {
+  const S = rgb('#d3bb92'), D = rgb('#8a7457'), LEADC = rgb('#56677a'), LIGHT = rgb('#efe6d3');
+  const C = LM_CYL(), CO = LM_CONE();
+  b.add(C, mat(x, g + 3 * k, z, 9.4 * k, 6 * k, 9.4 * k), scale(S, 0.9));
+  b.add(C, mat(x, g + 24 * k, z, 8.6 * k, 42 * k, 8.6 * k), S);
+  for (const f of [12, 19, 26, 33, 40]) b.add(C, mat(x, g + f * k, z, 8.66 * k, 1.3 * k, 8.66 * k), D); // the rows of windows
+  b.add(C, mat(x, g + 45.5 * k, z, 10.2 * k, 1 * k, 10.2 * k), LIGHT); // the gallery
+  b.add(C, mat(x, g + 46.5 * k, z, 10.1 * k, 1.2 * k, 10.1 * k), D); // its railing
+  b.add(C, mat(x, g + 50 * k, z, 8 * k, 7 * k, 8 * k), S);
+  b.add(C, mat(x, g + 50.5 * k, z, 8.06 * k, 2.6 * k, 8.06 * k), D); // arched windows of the top floor
+  b.add(CO, mat(x, g + (53.5 + 8.5) * k, z, 8.8 * k, 17 * k, 8.8 * k), LEADC);
+  b.add(C, mat(x, g + 71.5 * k, z, 0.35 * k, 2 * k, 0.35 * k), rgb('#d9b25a'));
+}
+
+// Maiden's Tower: a small island with a white stone building and its lead-roofed tower.
+export function maidenTower(b: Buf, x: number, g: number, z: number, k = 1) {
+  const W = rgb('#f4efe5'), STONEC = rgb('#cdbfa5'), LEADC = rgb('#5e6f80'), RED = rgb('#d23a32');
+  const C = LM_CYL(), O = LM_OCT(), CO = LM_CONE(), B = LM_BOX();
+  b.add(C, mat(x, g - 1, z, 21 * k, 4.6, 19 * k), STONEC); // the island and its quay
+  b.add(C, mat(x, g + 1.6, z, 21.4 * k, 0.6, 19.4 * k), scale(STONEC, 0.85));
+  b.add(B, mat(x - 4 * k, g + 1.3 + 4 * k, z, 20 * k, 8 * k, 12 * k), W);
+  b.add(B, mat(x - 4 * k, g + 1.3 + 8.4 * k, z, 20.6 * k, 0.8 * k, 12.6 * k), LEADC);
+  for (const u of [-10, -4, 2]) b.add(B, mat(x + (u - 1) * k, g + 1.3 + 4.5 * k, z, 1.6 * k, 2.4 * k, 12.1 * k), rgb('#4d6a86')); // windows
+  b.add(B, mat(x + 7 * k, g + 1.3 + 8 * k, z, 8 * k, 16 * k, 8 * k), W); // the tower
+  b.add(B, mat(x + 7 * k, g + 1.3 + 16.3 * k, z, 9 * k, 0.6 * k, 9 * k), STONEC);
+  b.add(O, mat(x + 7 * k, g + 1.3 + 20 * k, z, 3.6 * k, 7 * k, 3.6 * k), W);
+  b.add(O, mat(x + 7 * k, g + 1.3 + 23.3 * k, z, 4.4 * k, 0.5 * k, 4.4 * k), STONEC); // the balcony
+  b.add(CO, mat(x + 7 * k, g + 1.3 + 27.5 * k, z, 4 * k, 8 * k, 4 * k), LEADC);
+  b.add(C, mat(x + 7 * k, g + 1.3 + 32.5 * k, z, 0.18 * k, 2.5 * k, 0.18 * k), rgb('#d9b25a'));
+  b.add(B, mat(x - 12 * k, g + 1.3 + 12 * k, z, 0.12 * k, 7 * k, 0.12 * k), rgb('#e9e9e9')); // flagpole
+  b.add(B, mat(x - 12 * k + 1.2 * k, g + 1.3 + 14.6 * k, z, 2.4 * k, 1.6 * k, 0.08 * k), RED);
+}
 
 export function buildFar(world: World, near: { x0: number; z0: number; x1: number; z1: number }, seed: number) {
   const group = new THREE.Group();
@@ -65,17 +109,38 @@ export function buildFar(world: World, near: { x0: number; z0: number; x1: numbe
   // the sea, under everything
   const sea = new Buf();
   const e = 30000;
-  sea.quad([R.x0 - e, -0.03, R.y0 - e], [R.x0 + span + e, -0.03, R.y0 - e], [R.x0 + span + e, -0.03, R.y0 + span + e], [R.x0 - e, -0.03, R.y0 + span + e], UP, [1, 1, 1]);
+  {
+    // in pieces, so the texture coordinates stay small enough to be exact on a phone
+    const P = 8000;
+    for (let sx = R.x0 - e; sx < R.x0 + span + e; sx += P) {
+      for (let sz = R.y0 - e; sz < R.y0 + span + e; sz += P) {
+        const ex = sx + P, ez = sz + P, k = 32, ox = Math.floor(sx / k), oz = Math.floor(sz / k);
+        const uv = (x: number, z: number): [number, number] => [x / k - ox, z / k - oz];
+        sea.quad([sx, -0.03, sz], [ex, -0.03, sz], [ex, -0.03, ez], [sx, -0.03, ez], UP, [1, 1, 1], [uv(sx, sz), uv(ex, sz), uv(ex, ez), uv(sx, ez)]);
+      }
+    }
+  }
   group.add(new THREE.Mesh(sea.geometry(), M.sea));
 
   // the land: the height grid, cut away where the map and the ground around it are drawn
   const land = new Buf();
-  const URBAN = rgb('#e2cfae'), PARK = rgb('#9fb47a'), HILL = rgb('#cdb894');
+  const URBAN = rgb('#e2cfae'), PARK = rgb('#8fb06a'), HILL = rgb('#cdb894'), SHORE = rgb('#e6dccb');
   const colAt = (x: number, z: number, h: number): RGB => {
     const n = Math.sin(x * 0.0021 + z * 0.0013) * Math.sin(z * 0.0019 - x * 0.0007);
     let c = mixRGB(URBAN, HILL, Math.min(1, Math.max(0, (h - 60) / 120)));
     if (n > 0.55) c = mixRGB(c, PARK, Math.min(1, (n - 0.55) * 4)); // groves and parks
+    if (h < 3) c = mixRGB(c, SHORE, Math.min(1, (3 - h) / 2)); // a light stone quay along the water
     return c;
+  };
+  // A smooth (Catmull-Rom) reading of the height grid, so coastlines curve instead of stepping.
+  const cr = (p0: number, p1: number, p2: number, p3: number, t: number) =>
+    p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  const hs = (x: number, z: number) => {
+    const fx = (x - R.x0) / R.step, fz = (z - R.y0) / R.step;
+    const c = Math.floor(fx), r = Math.floor(fz), tx = fx - c, tz = fz - r;
+    const at = (cc: number, rr: number) => R.h[Math.min(R.n - 1, Math.max(0, rr)) * R.n + Math.min(R.n - 1, Math.max(0, cc))];
+    const row = (rr: number) => cr(at(c - 1, rr), at(c, rr), at(c + 1, rr), at(c + 2, rr), tx);
+    return cr(row(r - 1), row(r), row(r + 1), row(r + 2), tz);
   };
   for (let r = 0; r < R.n - 1; r++) {
     for (let c = 0; c < R.n - 1; c++) {
@@ -95,6 +160,20 @@ export function buildFar(world: World, near: { x0: number; z0: number; x1: numbe
             const sx = x0 + (a / k) * R.step, sz = z0 + (b / k) * R.step, ex = sx + R.step / k, ez = sz + R.step / k;
             if (inner((sx + ex) / 2, (sz + ez) / 2)) continue;
             const q = [[sx, sz], [ex, sz], [ex, ez], [sx, ez]].map(([x, z]) => P(x, z, hr(x, z)));
+            land.quad(q[0], q[1], q[2], q[3], UP, q.map((p) => colAt(p[0], p[2], p[1])) as [RGB, RGB, RGB, RGB],
+              q.map((p) => [p[0] / 60, p[2] / 60]) as [number, number][]);
+          }
+        }
+        continue;
+      }
+      if (Math.min(h00, h10, h01, h11) <= 0) {
+        // on the shore: smaller pieces following the smooth heights
+        const k = 5, d = R.step / k;
+        for (let a = 0; a < k; a++) {
+          for (let b = 0; b < k; b++) {
+            const sx = x0 + a * d, sz = z0 + b * d;
+            const q = [[sx, sz], [sx + d, sz], [sx + d, sz + d], [sx, sz + d]].map(([x, z]) => P(x, z, hs(x, z)));
+            if (q.every((p) => p[1] <= 0)) continue;
             land.quad(q[0], q[1], q[2], q[3], UP, q.map((p) => colAt(p[0], p[2], p[1])) as [RGB, RGB, RGB, RGB],
               q.map((p) => [p[0] / 60, p[2] / 60]) as [number, number][]);
           }
@@ -162,25 +241,30 @@ export function buildFar(world: World, near: { x0: number; z0: number; x1: numbe
   const at = (lat: number, lon: number) => latLonToWorld(world, lat, lon);
   const ground = (x: number, z: number) => Math.max(0, hr(x, z));
   for (const m of MARKS) {
-    if (m.kind === 'mosque' || m.kind === 'tower' || m.kind === 'mast' || m.kind === 'cluster') {
+    if (m.kind === 'mosque' || m.kind === 'tower' || m.kind === 'mast' || m.kind === 'cluster' || m.kind === 'galata' || m.kind === 'maiden') {
       const [x, z] = at(m.lat, m.lon);
       if (inner(x, z, -40) && x > 0 && z > 0 && x < world.w && z < world.h) continue; // the map draws its own
       const g = ground(x, z);
-      if (m.kind === 'mosque') {
+      // seen from kilometres away, landmarks are drawn larger than life
+      const big = Math.min(1.8, 1 + Math.hypot(Math.max(near.x0 - x, 0, x - near.x1), Math.max(near.z0 - z, 0, z - near.z1)) / 2500);
+      if (m.kind === 'galata') galataTower(plain, x, g, z, big);
+      else if (m.kind === 'maiden') maidenTower(plain, x, 0, z, big);
+      else if (m.kind === 'mosque') {
+        const mr = m.r * big, mtop = m.top * big, mmh = m.mh * big;
         const wall = m.wall ? rgb(m.wall) : STONE;
-        const base = m.top - m.r * 1.35;
-        plain.add(BOX, mat(x, g + base / 2, z, m.r * 4.2, base, m.r * 4.2), wall);
-        for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) plain.add(DOME, mat(x + ox * m.r * 1.2, g + base, z + oz * m.r * 1.2, m.r * 0.62, m.r * 0.55, m.r * 0.62), LEAD);
-        plain.add(CYL, mat(x, g + base + m.r * 0.2, z, m.r * 1.03, m.r * 0.4, m.r * 1.03), wall);
-        plain.add(DOME, mat(x, g + base + m.r * 0.38, z, m.r, m.r * 0.92, m.r), LEAD);
-        plain.add(CYL, mat(x, g + m.top + 1.5, z, 0.4, 3, 0.4), GOLD);
+        const base = mtop - mr * 1.35;
+        plain.add(BOX, mat(x, g + base / 2, z, mr * 4.2, base, mr * 4.2), wall);
+        for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) plain.add(DOME, mat(x + ox * mr * 1.2, g + base, z + oz * mr * 1.2, mr * 0.62, mr * 0.55, mr * 0.62), LEAD);
+        plain.add(CYL, mat(x, g + base + mr * 0.2, z, mr * 1.03, mr * 0.4, mr * 1.03), wall);
+        plain.add(DOME, mat(x, g + base + mr * 0.38, z, mr, mr * 0.92, mr), LEAD);
+        plain.add(CYL, mat(x, g + mtop + 1.5, z, 0.4, 3, 0.4), GOLD);
         for (let k = 0; k < m.minarets; k++) {
           const a = (k / m.minarets) * Math.PI * 2 + Math.PI / 4;
-          const d = m.r * (m.minarets > 4 && k % 3 === 1 ? 3.6 : 2.6);
+          const d = mr * (m.minarets > 4 && k % 3 === 1 ? 3.6 : 2.6);
           const mx = x + Math.cos(a) * d, mz = z + Math.sin(a) * d;
-          plain.add(CYL, mat(mx, g + m.mh / 2, mz, 1.6, m.mh, 1.6), STONE);
-          plain.add(CYL, mat(mx, g + m.mh * 0.8, mz, 2.3, 0.8, 2.3), STONE);
-          plain.add(CONE, mat(mx, g + m.mh + 4, mz, 1.75, 8, 1.75), LEAD);
+          plain.add(CYL, mat(mx, g + mmh / 2, mz, 1.6, mmh, 1.6), STONE);
+          plain.add(CYL, mat(mx, g + mmh * 0.8, mz, 2.3, 0.8, 2.3), STONE);
+          plain.add(CONE, mat(mx, g + mmh + 4, mz, 1.75, 8, 1.75), LEAD);
         }
       } else if (m.kind === 'tower') {
         plain.add(CYL, mat(x, g + m.h / 2, z, m.r, m.h, m.r), rgb(m.color));
@@ -246,29 +330,6 @@ export function buildFar(world: World, near: { x0: number; z0: number; x1: numbe
         cable(sx + oxs, sz + ozs, m.deck + 2, ax + oxs, az + ozs, m.towers, 8);
         cable(bx + oxs, bz + ozs, m.towers, bx + ux * eb + oxs, bz + uz * eb + ozs, m.deck + 2, 8);
       }
-    }
-  }
-  // ferries and boats out on the water: white hulls, a dark band, a black-topped funnel
-  {
-    const fr = mulberry(seed + 7);
-    const WHITE = rgb('#f6f3ec'), BAND = rgb('#2f3a46'), FUN = rgb('#e8e2d4');
-    let made = 0;
-    for (let tries = 0; tries < 4000 && made < 26; tries++) {
-      const x = world.w / 2 + (fr() - 0.5) * 12000, z = world.h / 2 + (fr() - 0.5) * 12000; // near enough to be seen
-      if (inner(x, z, 80)) continue;
-      // open water a fair way from every shore
-      if ([[0, 0], [160, 0], [-160, 0], [0, 160], [0, -160]].some(([dx, dz]) => hr(x + dx, z + dz) > 0.4)) continue;
-      const a = fr() * Math.PI, k = 1.6; // drawn a little larger than life so they read at a distance
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const P = (u: number, y: number, _w: number, l: number, h: number, d: number, c: RGB) =>
-        plain.add(BOX, mat(x + ca * u * k, y * k, z + sa * u * k, l * k, h * k, d * k, -a), c);
-      P(0, 1.6, 0, 40, 3.2, 10, WHITE);
-      P(0, 0.4, 0, 40.4, 0.8, 10.4, BAND);
-      P(-2, 4.5, 0, 26, 2.6, 8.4, WHITE);
-      P(-2, 6.6, 0, 18, 1.6, 7, WHITE);
-      P(-6, 9, 0, 2.6, 4, 2.6, FUN);
-      P(-6, 11.3, 0, 2.7, 0.9, 2.7, BAND);
-      made++;
     }
   }
   if (!plain.empty) group.add(new THREE.Mesh(plain.geometry(), M.plain));

@@ -15,7 +15,8 @@ export interface Light {
   group: number;
 }
 export interface Crossing { x: number; y: number; ax: number; ay: number; w: number }
-export interface Furniture { lamps: Lamp[]; bins: Bin[]; parked: Parked[]; lights: Light[]; crossings: Crossing[] }
+// parkSide: for each street with parked cars, the side they stand on (+1 left of the drawing direction, -1 right)
+export interface Furniture { lamps: Lamp[]; bins: Bin[]; parked: Parked[]; lights: Light[]; crossings: Crossing[]; parkSide: Map<number, number> }
 
 const CAR_COLORS = ['#f3efe6', '#4a8fd8', '#8fc3cf', '#e0533d', '#3d6fb6', '#f3efe6', '#88b369', '#e8b04a', '#f2c14e', '#c46a8a'];
 
@@ -75,6 +76,7 @@ function build(w: World): Furniture {
   };
 
   const lamps: Lamp[] = [], bins: Bin[] = [], parked: Parked[] = [];
+  const parkSide = new Map<number, number>();
   const near = (list: { x: number; y: number }[], x: number, y: number, d: number) => list.some((o) => Math.hypot(o.x - x, o.y - y) < d);
 
   roads.forEach((r, ri) => {
@@ -120,6 +122,7 @@ function build(w: World): Furniture {
       if (tx1 * tx2 + ty1 * ty2 < 0.96) ok = false;
       if (!ok || near(parked, x, y, 5.4) || near(bins, x, y, 4)) continue;
       parked.push({ x, y, ax: tx, ay: ty, color: CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)] });
+      parkSide.set(ri, ps);
     }
   });
 
@@ -163,7 +166,7 @@ function build(w: World): Furniture {
       }
     });
   }
-  return { lamps, bins, parked, lights, crossings };
+  return { lamps, bins, parked, lights, crossings, parkSide };
 }
 
 function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {

@@ -36,7 +36,8 @@ export interface Dog {
   x: number; y: number; road: number; s: number; dir: number; st: 'patrol' | 'sleep' | 'chase' | 'return';
   path: number[] | null; repath: number; chaseT: number; cool: number; face: 1 | -1; phase: number; stuck: number;
 }
-export interface Car { road: number; s: number; dir: number; speed: number; color: string; x: number; y: number; hx: number; hy: number }
+// lane: sideways offset from the road's centre line, along (-hy, hx) of the car's heading
+export interface Car { road: number; s: number; dir: number; speed: number; color: string; x: number; y: number; hx: number; hy: number; lane: number }
 export interface Floater { x: number; y: number; text: string; t: number; color: string }
 
 export interface StoryNpc { name: string; type: FriendType; x: number; y: number }
@@ -166,17 +167,33 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     };
   });
 
+  // traffic: both ways on the main roads, one way along the side streets, next to the parked cars
+  const carColors = ['#f2c14e', '#e8eef2', '#d64545', '#3d6fb6', '#8fc3cf', '#e8eef2', '#7bb661', '#e0533d', '#c46a8a'];
+  const carRnd = mulberry(level.seed * 13 + 5); // its own stream, so the rest of the level stays as it was
+  const pick = <T extends { r: { len: number } }>(list: T[]) => {
+    let total = 0;
+    for (const o of list) total += o.r.len;
+    let k = carRnd() * total;
+    for (const o of list) if ((k -= o.r.len) <= 0) return o;
+    return list[list.length - 1];
+  };
   const mains = world.roads.map((r, i) => ({ r, i })).filter((o) => o.r.cls === 'main' && o.r.len > 60);
-  const carColors = ['#f2c14e', '#e8eef2', '#d64545', '#3d6fb6', '#8fc3cf', '#e8eef2', '#7bb661'];
-  const cars: Car[] = mains.length
-    ? Array.from({ length: level.cars }, (_, i) => {
-      const o = mains[Math.floor(rnd() * mains.length)];
-      return {
-        road: o.i, s: rnd() * o.r.len, dir: rnd() < 0.5 ? 1 : -1, speed: 7 + rnd() * 4,
-        color: i % 4 === 0 ? '#f2c14e' : carColors[Math.floor(rnd() * carColors.length)], x: 0, y: 0, hx: 1, hy: 0,
-      };
-    })
-    : [];
+  const sides = furnitureOf(world).parkSide;
+  const streets = world.roads.map((r, i) => ({ r, i })).filter((o) => o.r.cls === 'street' && o.r.len > 70);
+  const mainLen = mains.reduce((a, o) => a + o.r.len, 0), streetLen = streets.reduce((a, o) => a + o.r.len, 0);
+  const color = (i: number) => (i % 4 === 0 ? '#f2c14e' : carColors[Math.floor(carRnd() * carColors.length)]);
+  const cars: Car[] = [];
+  const nMain = mains.length ? Math.max(level.cars, Math.min(50, Math.round(mainLen / 60))) : 0;
+  for (let i = 0; i < nMain; i++) {
+    const o = pick(mains);
+    cars.push({ road: o.i, s: carRnd() * o.r.len, dir: carRnd() < 0.5 ? 1 : -1, speed: 7 + carRnd() * 4, color: color(i), x: 0, y: 0, hx: 1, hy: 0, lane: 2.4 });
+  }
+  const nStreet = streets.length ? Math.min(30, Math.round(streetLen / 300)) : 0;
+  for (let i = 0; i < nStreet; i++) {
+    const o = pick(streets);
+    // one way, in the drawing direction, clear of the parked cars' side
+    cars.push({ road: o.i, s: carRnd() * o.r.len, dir: 1, speed: 4 + carRnd() * 2.5, color: color(i + 1), x: 0, y: 0, hx: 1, hy: 0, lane: -(sides.get(o.i) ?? 0) * 0.9 });
+  }
 
   // perches stand at the edge of the street, against a wall, lined up with the road
   const perches: Perch[] = [];
@@ -608,8 +625,8 @@ export function update(g: Game, dt: number, input: Input) {
     if (car.s < 0) car.s += r.len;
     const [x, y, tx, ty] = pointAt(r, car.s);
     const hx = tx * car.dir, hy = ty * car.dir;
-    car.x = x - hy * 2.4;
-    car.y = y + hx * 2.4;
+    car.x = x - hy * car.lane;
+    car.y = y + hx * car.lane;
     car.hx = hx;
     car.hy = hy;
     // distance from the cat to the car's centre line

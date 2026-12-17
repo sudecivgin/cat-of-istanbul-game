@@ -49,7 +49,7 @@ export function materials(): Materials {
     yard: tinted(T.yardTexture(), 'yard'),
     plain: new THREE.MeshLambertMaterial({ vertexColors: true }),
     water: new THREE.MeshPhongMaterial({
-      color: '#3f7891', specular: '#ffd2a0', shininess: 70, emissive: '#16303f',
+      map: T.waterTexture(), color: '#ffffff', specular: '#fff0d0', shininess: 80, emissive: '#06303c',
     }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
     graffiti: new THREE.MeshLambertMaterial({

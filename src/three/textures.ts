@@ -226,6 +226,48 @@ export function asphaltTexture() {
   return img.texture();
 }
 
+// Sea water, 32 m square: turquoise with deeper patches, the light lines of ripples and sun glints.
+// The stage slides it slowly so the water seems to move.
+export function waterTexture() {
+  const N = 256;
+  const img = new Img(N, N);
+  const rnd = mulberry(91);
+  const a = wrapNoise(N, 3, 92), b = wrapNoise(N, 8, 93), c = wrapNoise(N, 17, 94);
+  const DEEP = hex('#1b6f8f'), MID = hex('#2a9db6'), LIGHT = hex('#9fe0e2');
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const n = 0.55 * a(x, y) + 0.3 * b(x, y) + 0.15 * c(x, y);
+      let col = mix(DEEP, MID, Math.max(0, Math.min(1, (n - 0.25) * 2)));
+      // ripples: thin bright lines along the contours of the finer noise
+      const r1 = Math.abs(b(x, y) - 0.5), r2 = Math.abs(c(x, y) - 0.45);
+      if (r1 < 0.014) col = mix(col, LIGHT, 0.55 * (1 - r1 / 0.014));
+      if (r2 < 0.01) col = mix(col, LIGHT, 0.35 * (1 - r2 / 0.01));
+      if (rnd() < 0.0025) col = mix(col, [255, 255, 255], 0.85); // glints
+      img.set(x, y, col);
+    }
+  }
+  return img.texture();
+}
+
+// The foam a boat leaves behind: a white V that fades out towards the back (u across, v along).
+export function wakeTexture() {
+  const W = 64, H = 128;
+  const img = new Img(W, H);
+  const rnd = mulberry(95);
+  for (let y = 0; y < H; y++) {
+    const t = y / (H - 1); // 1 at the boat, 0 far behind
+    const spread = 0.12 + (1 - t) * 0.38;
+    for (let x = 0; x < W; x++) {
+      const u = Math.abs(x / (W - 1) - 0.5);
+      const arm = Math.exp(-(((u - spread) / 0.05) ** 2)); // the two arms of the V
+      const middle = Math.exp(-((u / (0.06 + (1 - t) * 0.1)) ** 2)) * t; // churned water right behind
+      const v = Math.min(1, arm * 0.9 + middle) * t ** 0.8 * (0.75 + rnd() * 0.25);
+      img.set(x, y, [255, 255, 255], Math.round(v * 230));
+    }
+  }
+  return img.texture(false);
+}
+
 // Open ground between the houses, 6 m square: packed earth and old concrete, with grit.
 export function yardTexture() {
   const N = 128;

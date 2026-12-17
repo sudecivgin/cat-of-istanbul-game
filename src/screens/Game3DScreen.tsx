@@ -82,6 +82,8 @@ export function Game3DScreen(props: {
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
     gl.current = { gl: ctx, r };
     setGlReady(true);
   };

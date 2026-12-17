@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { CatSkin } from '../game/levels';
 import type { FriendType } from '../game/engine';
 import { materials } from './materials';
-import { faceTexture, FaceLook } from './textures';
+import { Buf, rgb } from './geom';
+import { faceTexture, FaceLook, wakeTexture } from './textures';
 import { carGeos, CAR_PART_COLORS } from './carshape';
 
 // Low-poly stand-ins for the animals, people and vehicles. Models face +x; y is up.
@@ -414,16 +415,23 @@ export function makeNest() {
   return root;
 }
 
+// One merged mesh per car colour, shared by every car of that colour.
+const carMeshes = new Map<string, THREE.BufferGeometry>();
 export function makeCar(color: string) {
   const root = new THREE.Group();
-  for (const { part: k, geo } of carGeos(true)) {
-    const m = new THREE.Mesh(geo, k === 'paint' ? lambert(color) : k === 'lamp' ? lambert(CAR_PART_COLORS.lamp, '#6b5a2a') : lambert(CAR_PART_COLORS[k]));
-    root.add(m);
+  let geo = carMeshes.get(color);
+  if (!geo) {
+    const b = new Buf();
+    const I = new THREE.Matrix4();
+    for (const { part: k, geo: g } of carGeos(true)) b.add(g, I, rgb(k === 'paint' ? color : CAR_PART_COLORS[k]));
+    if (color === '#f2c14e') {
+      b.add(SPHERE, new THREE.Matrix4().compose(new THREE.Vector3(-0.35, 1.42, 0), new THREE.Quaternion(), new THREE.Vector3(0.32, 0.12, 0.42)), rgb('#2a2a2a')); // the taxi sign
+      b.add(SPHERE, new THREE.Matrix4().compose(new THREE.Vector3(-0.35, 1.47, 0), new THREE.Quaternion(), new THREE.Vector3(0.26, 0.08, 0.34)), rgb('#fff2b0'));
+    }
+    geo = b.geometry();
+    carMeshes.set(color, geo);
   }
-  if (color === '#f2c14e') {
-    part(SPHERE, '#2a2a2a', -0.35, 1.42, 0, 0.32, 0.12, 0.42, root); // the taxi sign
-    part(SPHERE, '#fff2b0', -0.35, 1.47, 0, 0.26, 0.08, 0.34, root);
-  }
+  root.add(new THREE.Mesh(geo, materials().plain));
   shadow(root, 4.8, 2.3);
   return root;
 }
@@ -441,6 +449,64 @@ export function makeFerry() {
   part(CYL, '#1c1c1c', 1, 9.6, 0, 0.92, 0.8, 0.92, root);
   part(CYL, '#d64545', -9, 6, 0, 0.05, 4, 0.05, root);
   return root;
+}
+
+// A white sailing yacht, about 10 m long, facing +x.
+export function makeSailboat() {
+  const root = new THREE.Group();
+  part(SPHERE, '#f7f5ef', 0, 0.5, 0, 5, 0.9, 1.6, root);
+  part(BOX, '#2c4a6e', 0, 0.75, 0, 9.4, 0.18, 2.6, root);
+  part(BOX, '#c8a878', -0.5, 1.15, 0, 5, 0.25, 2.2, root);
+  part(BOX, '#f7f5ef', -1.2, 1.55, 0, 2.6, 0.7, 1.7, root);
+  part(CYL, '#d9d9d9', 0.8, 6.5, 0, 0.09, 10.5, 0.09, root);
+  // mainsail and jib: thin triangles
+  const sail = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, -3.6, 0, 0, 0, 9, 0], 3));
+  sail.computeVertexNormals();
+  const sm = new THREE.MeshLambertMaterial({ color: '#fbfaf5', side: THREE.DoubleSide });
+  const main = new THREE.Mesh(sail, sm);
+  main.position.set(0.7, 1.6, 0);
+  root.add(main);
+  const jib = new THREE.Mesh(sail, sm);
+  jib.position.set(0.9, 1.6, 0);
+  jib.scale.set(-0.9, 0.85, 1);
+  root.add(jib);
+  return root;
+}
+
+// A small motor boat, about 7 m long.
+export function makeMotorboat(color = '#e8e4da') {
+  const root = new THREE.Group();
+  part(SPHERE, color, 0, 0.45, 0, 3.6, 0.75, 1.35, root);
+  part(BOX, '#c9472e', 0, 0.62, 0, 6.6, 0.14, 2.2, root);
+  part(BOX, '#f6f3ec', -0.6, 1.15, 0, 2.4, 0.9, 1.7, root);
+  part(BOX, '#39506a', 0.15, 1.25, 0, 0.9, 0.55, 1.72, root);
+  return root;
+}
+
+// A big cargo ship or tanker passing through the strait, about 120 m long.
+export function makeShip(hull = '#7a2e2a') {
+  const root = new THREE.Group();
+  part(BOX, hull, 0, 2.5, 0, 112, 7, 18, root);
+  part(BOX, '#1f2a36', 0, -0.2, 0, 112.4, 1.8, 18.2, root);
+  part(SPHERE, hull, 56, 2.5, 0, 10, 3.5, 9, root); // the bow
+  part(BOX, '#3f5a4a', 8, 6.4, 0, 86, 0.8, 16, root); // the deck
+  for (let k = 0; k < 6; k++) part(BOX, ['#d9673a', '#3a74b0', '#e0b33c', '#4f9a6a'][k % 4], 40 - k * 12, 8.5, 0, 10, 3.6, 14, root); // containers
+  part(BOX, '#f2efe8', -46, 13, 0, 12, 14, 15, root); // the bridge house
+  part(BOX, '#24384e', -40, 17, 0, 0.4, 1.4, 14, root);
+  part(CYL, '#20262e', -50, 22, 0, 1.6, 6, 1.6, root);
+  return root;
+}
+
+// The white foam trail behind a boat; scaled to the boat's size by the stage.
+let wakeMat: THREE.Material | null = null;
+export function makeWake() {
+  wakeMat ??= new THREE.MeshBasicMaterial({ map: wakeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  // the plane runs from the boat (x = 0) backwards to x = -1
+  const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).translate(-0.5, 0, 0);
+  const uv = g.getAttribute('uv');
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getZ(i) + 0.5, 1 + pos.getX(i)); // v = 1 at the boat
+  return new THREE.Mesh(g, wakeMat);
 }
 
 export function makeGull() {

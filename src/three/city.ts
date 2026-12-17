@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
 import { World, latLonToWorld, blocked, heightAt, regionAt, CURB } from '../game/world';
-import { buildFar } from './far';
+import { buildFar, galataTower, maidenTower } from './far';
 import { carGeos, CAR_PART_COLORS } from './carshape';
 import { furnitureOf, HALF } from '../game/furniture';
 import { GRAFFITI_CELLS } from './textures';
@@ -103,10 +103,26 @@ export function buildCity(level: LevelDef, world: World): City {
   // ---------------------------------------------------------------- buildings
   const red = data.pois.find((p) => p.n.includes('Fener Rum Lisesi'));
   const list = data.buildings.map((b) => ({ h: b[0], kind: b[1], ring: b[2], name: b[3] ?? '', wall: '' }));
+  // the great landmarks get their own detailed models instead of the plain shapes from the map
+  const models: { kind: 'galata' | 'maiden'; x: number; z: number }[] = [];
   if (level.id === 'uskudar') {
     const [kx, ky] = latLonToWorld(world, 41.02111, 29.00408);
-    list.push({ h: 7, kind: 'house', ring: [kx - 9, ky - 5, kx + 7, ky - 5, kx + 7, ky + 5, kx - 9, ky + 5], name: '', wall: '#f3efe6' });
-    list.push({ h: 24, kind: 'tower', ring: circleRing(kx + 3, ky, 3.4), name: 'Kız Kulesi', wall: '#f6f2ea' });
+    models.push({ kind: 'maiden', x: kx, z: ky });
+    // the island's own buildings from the map would stand inside the model
+    for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i].ring;
+      let sx = 0, sz = 0;
+      for (let k = 0; k < r.length; k += 2) { sx += r[k]; sz += r[k + 1]; }
+      if (Math.hypot(sx / (r.length / 2) - kx, sz / (r.length / 2) - ky) < 40) list.splice(i, 1);
+    }
+  }
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].name !== 'Galata Kulesi') continue;
+    const r = list[i].ring;
+    let sx = 0, sz = 0;
+    for (let k = 0; k < r.length; k += 2) { sx += r[k]; sz += r[k + 1]; }
+    models.push({ kind: 'galata', x: sx / (r.length / 2), z: sz / (r.length / 2) });
+    list.splice(i, 1);
   }
   // the ground: real heights inside the map, fading to sea level a few hundred metres outside it
   const Hin = (x: number, z: number) => heightAt(world, x, z);
@@ -420,6 +436,12 @@ export function buildCity(level: LevelDef, world: World): City {
   });
   Buf.lift = 0;
 
+  for (const m of models) {
+    const b = bufAt(m.x, m.z, 'plain');
+    if (m.kind === 'galata') galataTower(b, m.x, Hin(m.x, m.z) - 0.3, m.z, 1);
+    else maidenTower(b, m.x, 0, m.z, 1.15);
+  }
+
   // ---------------------------------------------------------------- ground
   const { size, cols, cells } = data.ground;
   type Layer = { mat: MatKey; y: number; col: RGB; uv: number };
@@ -465,7 +487,8 @@ export function buildCity(level: LevelDef, world: World): City {
         const uv = (x: number, z: number): [number, number] => (L.uv ? [x / L.uv, z / L.uv] : [0, 0]);
         for (const [a, b, c] of tris) {
           if (k === 'water') {
-            buf.tri([all[a].x, L.y, all[a].y], [all[b].x, L.y, all[b].y], [all[c].x, L.y, all[c].y], UP, L.col);
+            const wuv = (p: THREE.Vector2): [number, number] => [p.x / 32, p.y / 32];
+            buf.tri([all[a].x, L.y, all[a].y], [all[b].x, L.y, all[b].y], [all[c].x, L.y, all[c].y], UP, L.col, [wuv(all[a]), wuv(all[b]), wuv(all[c])]);
             continue;
           }
           drape(buf, [all[a].x, all[a].y], [all[b].x, all[b].y], [all[c].x, all[c].y], L.y, L.col, uv);
@@ -667,8 +690,66 @@ export function buildCity(level: LevelDef, world: World): City {
 
   // ---------------------------------------------------------------- trees
   const trees = data.trees;
-  const round: number[] = [], cypress: number[] = [];
+  const round: number[] = [], cypress: number[] = [], leafy: number[] = [], judas: number[] = [];
   for (let i = 0; i < trees.length; i += 2) (hash(i) % 10 < 3 ? cypress : round).push(trees[i], trees[i + 1]);
+  {
+    // more trees than the map lists: rows along the pavements and groves filling the parks
+    const trnd = mulberry(level.seed * 7 + 11);
+    const busy = new Set<number>();
+    const key = (x: number, y: number) => Math.floor(x / 3) * 100003 + Math.floor(y / 3);
+    const free = (x: number, y: number) => {
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (busy.has(key(x + dx * 3, y + dy * 3))) return false;
+      return true;
+    };
+    const take = (x: number, y: number) => busy.add(key(x, y));
+    const F0 = furnitureOf(world);
+    for (const l of F0.lamps) take(l.x, l.y);
+    for (const l of F0.lights) take(l.x, l.y);
+    for (const b of F0.bins) take(b.x, b.y);
+    for (let i = 0; i < trees.length; i += 2) take(trees[i], trees[i + 1]);
+    const plant = (x: number, y: number, park: boolean) => {
+      if (x < 1 || y < 1 || x > world.w - 1 || y > world.h - 1 || blocked(world, x, y) || !free(x, y)) return;
+      take(x, y);
+      const r = trnd();
+      (park ? (r < 0.22 ? cypress : r < 0.38 ? judas : leafy) : (r < 0.2 ? judas : leafy)).push(x, y);
+    };
+    for (const [cls, pts] of data.roads) {
+      if (cls !== 'main' && cls !== 'street') continue;
+      if (cls === 'street' && trnd() < 0.45) continue; // many old streets are too narrow for trees
+      const off = cls === 'main' ? 5.5 : 2.95, gap = cls === 'main' ? 11 : 14;
+      let carry = trnd() * gap, side = 1;
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const ax = pts[i], ay = pts[i + 1], bx = pts[i + 2], by = pts[i + 3];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 0.01) continue;
+        const ux = (bx - ax) / len, uy = (by - ay) / len;
+        for (let t = carry; t < len; t += gap) {
+          for (const sd of cls === 'main' ? [1, -1] : [side]) {
+            const x = ax + ux * t - uy * off * sd, y = ay + uy * t + ux * off * sd;
+            if (world.walk[Math.floor(y) * world.gw + Math.floor(x)]) plant(x, y, false);
+          }
+          side = -side;
+          carry = t + gap - len;
+        }
+      }
+    }
+    cells.forEach((cell) => {
+      for (const rings of cell.green ?? []) {
+        const r0 = rings[0];
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (let i = 0; i < r0.length; i += 2) {
+          x0 = Math.min(x0, r0[i]); x1 = Math.max(x1, r0[i]); y0 = Math.min(y0, r0[i + 1]); y1 = Math.max(y1, r0[i + 1]);
+        }
+        for (let gx = x0 + 3; gx < x1; gx += 8) {
+          for (let gy = y0 + 3; gy < y1; gy += 8) {
+            if (trnd() < 0.25) continue; // clearings
+            const x = gx + (trnd() - 0.5) * 5, y = gy + (trnd() - 0.5) * 5;
+            if (inside(x, y, r0) && !rings.slice(1).some((h) => inside(x, y, h))) plant(x, y, true);
+          }
+        }
+      }
+    });
+  }
   const roundGeo = (() => {
     const b = new Buf();
     b.add(proto('trunk', () => new THREE.CylinderGeometry(0.16, 0.24, 1, 6)), mat(0, 1.2, 0, 1, 2.4, 1), rgb('#6b4b34'));
@@ -684,23 +765,47 @@ export function buildCity(level: LevelDef, world: World): City {
     b.add(proto('cyp', () => new THREE.LatheGeometry(pts, 8)), mat(0, 0.8, 0, 1, 1, 1), rgb('#3f6a3a'));
     return b.geometry();
   })();
+  // a lighter, low-poly tree for the many added ones, green or in the pink blossom of a Judas tree
+  const lowTree = (a: string, b: string) => {
+    const t = new Buf();
+    t.add(proto('trunk4', () => new THREE.CylinderGeometry(0.14, 0.22, 1, 5, 1, true)), mat(0, 1.1, 0, 1, 2.2, 1), rgb('#6b4b34'));
+    t.add(proto('crown0', () => new THREE.IcosahedronGeometry(1, 0)), mat(0, 3.4, 0, 2.1, 1.9, 2.1), rgb(a));
+    t.add(proto('crown0', () => new THREE.IcosahedronGeometry(1, 0)), mat(0.8, 4.2, 0.4, 1.4, 1.3, 1.4), rgb(b));
+    t.add(proto('crown0', () => new THREE.IcosahedronGeometry(1, 0)), mat(-0.7, 4.3, -0.5, 1.2, 1.1, 1.2), rgb(b));
+    return t.geometry();
+  };
+  const leafyGeo = lowTree('#5f9a45', '#76b052'), judasGeo = lowTree('#e58fb8', '#f2a9c9');
   const group = new THREE.Group();
+  // one instanced mesh per type and per block of the town, so the far blocks can be skipped
   const forest = (geo: THREE.BufferGeometry, pts: number[]) => {
     if (!pts.length) return;
-    const im = new THREE.InstancedMesh(geo, mats.plain, pts.length / 2);
+    const byBlock = new Map<string, number[]>();
+    for (let i = 0; i < pts.length; i += 2) {
+      const k = `${Math.floor(pts[i] / BLOCK)},${Math.floor(pts[i + 1] / BLOCK)}`;
+      let l = byBlock.get(k);
+      if (!l) byBlock.set(k, (l = []));
+      l.push(pts[i], pts[i + 1]);
+    }
     const trnd = mulberry(pts.length + 3);
     const c = new THREE.Color();
-    for (let i = 0; i < pts.length; i += 2) {
-      const s = 0.8 + trnd() * 0.5;
-      im.setMatrixAt(i / 2, mat(pts[i], Hin(pts[i], pts[i + 1]), pts[i + 1], s, s * (0.9 + trnd() * 0.3), s, trnd() * 6.28));
-      im.setColorAt(i / 2, c.setScalar(0.85 + trnd() * 0.3));
+    for (const l of byBlock.values()) {
+      const im = new THREE.InstancedMesh(geo, mats.plain, l.length / 2);
+      for (let i = 0; i < l.length; i += 2) {
+        const s = 0.8 + trnd() * 0.5;
+        im.setMatrixAt(i / 2, mat(l[i], Hin(l[i], l[i + 1]), l[i + 1], s, s * (0.9 + trnd() * 0.3), s, trnd() * 6.28));
+        im.setColorAt(i / 2, c.setScalar(0.85 + trnd() * 0.3));
+      }
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+      im.userData.reach = 700;
+      im.userData.trees = true;
+      group.add(im);
     }
-    im.instanceMatrix.needsUpdate = true;
-    im.computeBoundingSphere();
-    group.add(im);
   };
   forest(roundGeo, round);
   forest(cypressGeo, cypress);
+  forest(leafyGeo, leafy);
+  forest(judasGeo, judas);
 
   // ---------------------------------------------------------------- street furniture
   const F = furnitureOf(world);
@@ -788,7 +893,9 @@ export function buildCity(level: LevelDef, world: World): City {
   if (!graffiti.empty) group.add(new THREE.Mesh(graffiti.geometry(), mats.graffiti));
   if (!outerWater.empty) group.add(new THREE.Mesh(outerWater.geometry(), mats.water));
   // the rest of the city, out to the horizon
-  group.add(buildFar(world, { x0: -NEAR, z0: -NEAR, x1: W + NEAR, z1: H + NEAR }, level.seed));
+  const far = buildFar(world, { x0: -NEAR, z0: -NEAR, x1: W + NEAR, z1: H + NEAR }, level.seed);
+  far.userData.far = true;
+  group.add(far);
   for (const k of Object.keys(filler) as (keyof typeof filler)[]) {
     if (!filler[k].empty) group.add(new THREE.Mesh(filler[k].geometry(), mats[k]));
   }

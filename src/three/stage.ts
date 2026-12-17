@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
 import { Game, nextTarget, getWorld, hintOn, floorAt } from '../game/engine';
 import { CARDS } from '../game/story';
-import { blocked, heightAt, onWalk, CURB } from '../game/world';
+import { blocked, heightAt, onWalk, CURB, regionAt } from '../game/world';
 import { furnitureOf, lightState, Light } from '../game/furniture';
 import { mulberry } from '../game/iso';
 import { buildCity, City } from './city';
@@ -11,7 +11,7 @@ import * as P from './props';
 
 // Everything on screen in the 3D view: sky, light, the town, the moving things and the camera.
 
-const SUN = new THREE.Vector3(-0.72, 0.17, -0.67).normalize();
+const SUN = new THREE.Vector3(-0.62, 0.5, -0.58).normalize(); // a late-afternoon sun: warm, with shadows of a sensible length
 const FOG = '#f1bf9f';
 const GROUND = 0.19; // top of the street surfaces above the ground
 
@@ -90,7 +90,9 @@ export class Stage {
   private ribbon: THREE.Group | null = null;
   private nest: THREE.Group | null = null;
   private beacon = P.makeBeacon();
-  private ferries: { g: THREE.Group; ax: number; az: number; bx: number; bz: number; t: number; speed: number }[] = [];
+  // boats on the water: each goes back and forth along its own lane, trailing foam
+  private sun: THREE.DirectionalLight;
+  private boats: { g: THREE.Object3D; wake: THREE.Mesh; ax: number; az: number; bx: number; bz: number; t: number; speed: number; len: number; beam: number; bob: number }[] = [];
   private gulls: { g: ReturnType<typeof P.makeGull>; r: number; a: number; y: number; s: number }[] = [];
   private dynamic = new THREE.Group();
   private game: Game | null = null;
@@ -109,19 +111,35 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(aspect < 1 ? 68 : 52, aspect, 0.5, 30000);
     s.add(this.skyMesh, this.skylineMesh);
     s.add(new THREE.HemisphereLight('#ffe3c6', '#8c7a68', 2.3));
-    const sun = new THREE.DirectionalLight('#ffc994', 2.7);
+    const sun = new THREE.DirectionalLight('#ffd2a6', 2.8);
     sun.position.copy(SUN).multiplyScalar(100);
-    s.add(sun);
+    // shadows in a square around the cat; the light follows it every frame
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 400;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.06;
+    s.add(sun, sun.target);
+    this.sun = sun;
     this.city = cityFor(level);
     s.add(this.city.group);
+    // the town nearby casts and catches shadows; the far city does not
+    for (const o of this.city.group.children) {
+      if (o.userData.far) continue;
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
     // with the real city all around, the painted skyline is not needed
     if (getWorld(level).region) this.skylineMesh.visible = false;
     s.add(this.dynamic);
     // the town's blocks far beyond the fog are skipped each frame
     for (const o of this.city.group.children) {
       const m = o as THREE.Mesh;
-      const bs = m.geometry?.boundingSphere;
-      if (!bs || bs.radius > 260 || (o as THREE.InstancedMesh).isInstancedMesh) continue;
+      const im = o as THREE.InstancedMesh;
+      // an instanced mesh is culled by the sphere around all its copies, and only if it says how far
+      const bs = im.isInstancedMesh ? (o.userData.reach ? im.boundingSphere : null) : m.geometry?.boundingSphere;
+      if (!bs || bs.radius > 260) continue;
       this.culled.push({ o, x: bs.center.x, z: bs.center.z, r: bs.radius, reach: o.userData.reach ?? 1000 });
     }
   }
@@ -213,10 +231,17 @@ export class Stage {
       this.lights = { list, mesh };
     }
 
-    // ferries go back and forth between two far apart points of open water
-    this.ferries = [];
-    const w = this.city.water;
+    // ferries inside the map go back and forth between two far apart points of open water
+    this.boats = [];
     const rnd = mulberry(g.level.seed + 5);
+    const boat = (o: THREE.Object3D, ax: number, az: number, bx: number, bz: number, mps: number, len: number, beam: number) => {
+      add(o);
+      const wake = P.makeWake();
+      add(wake);
+      const d = Math.hypot(bx - ax, bz - az);
+      this.boats.push({ g: o, wake, ax, az, bx, bz, t: rnd() * 2, speed: mps / d, len, beam, bob: rnd() * 6 });
+    };
+    const w = this.city.water;
     if (w.length >= 4) {
       const pairs: [number, number, number, number, number][] = [];
       for (let i = 0; i < 200; i++) {
@@ -225,16 +250,58 @@ export class Stage {
         if (d > 150) pairs.push([w[a], w[a + 1], w[b], w[b + 1], d]);
       }
       pairs.sort((p, q) => q[4] - p[4]);
-      for (const p of pairs.slice(0, 2)) {
-        const f = P.makeFerry();
-        add(f);
-        this.ferries.push({ g: f, ax: p[0], az: p[1], bx: p[2], bz: p[3], t: rnd(), speed: 5 / p[4] });
+      pairs.slice(0, 3).forEach((p, i) => {
+        if (i < 2) boat(P.makeFerry(), p[0], p[1], p[2], p[3], 5, 30, 7);
+        else boat(P.makeMotorboat(), p[0], p[1], p[2], p[3], 7, 7, 2.6);
+      });
+    }
+    // the Bosphorus and the Golden Horn around the map: ships, ferries, yachts and motor boats
+    const W = g.world;
+    if (W.region) {
+      const wet = (x: number, z: number) => (regionAt(W, x, z) ?? 1) <= -2;
+      const clear = (x: number, z: number, r: number) => wet(x, z) && wet(x + r, z) && wet(x - r, z) && wet(x, z + r) && wet(x, z - r);
+      const inMap = (x: number, z: number) => x > -60 && z > -60 && x < W.w + 60 && z < W.h + 60;
+      const cx = W.w / 2, cz = W.h / 2;
+      let made = 0;
+      for (let tries = 0; tries < 6000 && made < 40; tries++) {
+        const kind = made % 6; // 0 ship, 1-2 ferry, 3 yacht, 4-5 motor boat
+        const ang = rnd() * Math.PI * 2, rad = 300 + rnd() * 6000;
+        const ax = cx + Math.cos(ang) * rad, az = cz + Math.sin(ang) * rad;
+        const room = kind === 0 ? 150 : 90;
+        if (!clear(ax, az, room)) continue;
+        const dir = rnd() * Math.PI * 2, L = kind === 0 ? 2500 + rnd() * 3500 : 700 + rnd() * 2800;
+        const bx = ax + Math.cos(dir) * L, bz = az + Math.sin(dir) * L;
+        let ok = true;
+        for (let s2 = 0; s2 <= L && ok; s2 += 50) {
+          const x = ax + Math.cos(dir) * s2, z = az + Math.sin(dir) * s2;
+          ok = clear(x, z, room * 0.7) && !inMap(x, z);
+        }
+        if (!ok) continue;
+        const before = this.boats.length;
+        if (kind === 0) boat(P.makeShip(['#7a2e2a', '#2f4a6a', '#3d3d42'][made % 3]), ax, az, bx, bz, 5, 120, 18);
+        else if (kind <= 2) boat(P.makeFerry(), ax, az, bx, bz, 7, 30, 7);
+        else if (kind === 3) boat(P.makeSailboat(), ax, az, bx, bz, 3, 10, 3);
+        else boat(P.makeMotorboat(['#e8e4da', '#f2c14e', '#3d6fb6'][made % 3]), ax, az, bx, bz, 11, 7, 2.6);
+        // larger than life, so they can be made out across the water
+        for (let i = before; i < this.boats.length; i++) {
+          this.boats[i].g.scale.setScalar(1.7);
+          this.boats[i].len *= 1.7;
+          this.boats[i].beam *= 1.7;
+        }
+        made++;
       }
     }
     this.gulls = Array.from({ length: 7 }, () => {
       const gl = P.makeGull();
       add(gl.root);
       return { g: gl, r: 10 + rnd() * 30, a: rnd() * 6.28, y: 14 + rnd() * 18, s: (0.15 + rnd() * 0.2) * (rnd() < 0.5 ? 1 : -1) };
+    });
+
+    this.dynamic.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && !((o as THREE.Mesh).material as THREE.Material).transparent) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
     });
 
     // start looking toward the first goal
@@ -401,14 +468,25 @@ export class Stage {
     this.beacon.visible = !!tg && !g.over && hintOn(g);
     if (tg) this.beacon.position.set(tg.x, this.gnd(tg.x, tg.y), tg.y);
 
-    for (const f of this.ferries) {
+    for (const f of this.boats) {
       f.t += dt * f.speed;
       const k = (Math.sin(f.t * Math.PI) + 1) / 2;
       const x = f.ax + (f.bx - f.ax) * k, z = f.az + (f.bz - f.az) * k;
-      const dir = Math.cos(f.t * Math.PI) >= 0 ? 1 : -1;
-      f.g.position.set(x, Math.sin(t * 0.8) * 0.08, z);
-      f.g.rotation.y = -Math.atan2((f.bz - f.az) * dir, (f.bx - f.ax) * dir);
+      const v = Math.cos(f.t * Math.PI), dir = v >= 0 ? 1 : -1;
+      const yaw = -Math.atan2((f.bz - f.az) * dir, (f.bx - f.ax) * dir);
+      f.g.position.set(x, Math.sin(t * 0.8 + f.bob) * 0.08 * Math.sqrt(f.len / 10), z);
+      f.g.rotation.y = yaw;
+      f.g.rotation.x = Math.sin(t * 0.6 + f.bob) * 0.015;
+      // the foam trail grows with speed and fades when the boat turns round at the end of its lane
+      const sp = Math.abs(v);
+      f.wake.visible = sp > 0.05;
+      f.wake.position.set(x, 0.09, z);
+      f.wake.rotation.y = yaw;
+      f.wake.scale.set(f.len * (1.2 + 2.8 * sp), 1, f.beam * 3.2);
     }
+    // the sea slowly drifts
+    const wm = (materials().water as THREE.MeshPhongMaterial).map;
+    if (wm) wm.offset.set((t * 0.011) % 1, (t * 0.006) % 1);
     for (const gl of this.gulls) {
       gl.a += dt * gl.s;
       gl.g.root.position.set(c.x + Math.cos(gl.a) * gl.r, this.catY + gl.y + Math.sin(t + gl.r) * 1.5, c.y + Math.sin(gl.a) * gl.r);
@@ -429,6 +507,14 @@ export class Stage {
         for (let k = 0; k < 3; k++) mesh.setColorAt(i * 3 + k, col.set(k === lit ? ON[k] : OFF[k]));
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+
+    // the sun's shadow square moves with the cat, in whole texels so shadow edges do not crawl
+    {
+      const tx = Math.round(c.x / 2) * 2, tz = Math.round(c.y / 2) * 2, ty = this.catY;
+      this.sun.target.position.set(tx, ty, tz);
+      this.sun.position.set(tx + SUN.x * 150, ty + SUN.y * 150, tz + SUN.z * 150);
+      this.sun.target.updateMatrixWorld();
     }
 
     // camera: behind the cat, drifting around to where it walks
