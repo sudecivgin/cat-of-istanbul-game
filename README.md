@@ -20,6 +20,10 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 |---|---|---|
 | ![Melek Teyze ile konuşma](docs/screenshots/3d-4-hikaye.png) | ![Balat kartpostalı](docs/screenshots/3d-5-kartpostal.png) | ![Duvara çıkmış kedi](docs/screenshots/3d-6-duvar.png) |
 
+| Sarmaşığa tırmanma | Çatıda | Çatıdan çatıya |
+|---|---|---|
+| ![Duvardaki sarmaşığa tırmanan kedi](docs/screenshots/3d-17-sarmasik.png) | ![Kiremit çatıda kedi ve çatıdaki balık](docs/screenshots/3d-18-cati.png) | ![Çatıdan çatıya zıplayan kedi](docs/screenshots/3d-19-zipla.png) |
+
 | Harita | Mahalleli | Arabalar |
 |---|---|---|
 | ![Yukarıdan Balat haritası](docs/screenshots/3d-7-harita.png) | ![Mahalleliler](docs/screenshots/3d-8-mahalleli.png) | ![Çizgi film tarzı arabalar](docs/screenshots/3d-9-arabalar.png) |
@@ -33,10 +37,12 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 - Semtin dışında şehir ufka kadar sürer: semtin çevresindeki 26 km'lik alan gerçek araziyle kurulur. Boğaz, Haliç, Marmara ve karşı kıyılar gerçek yerlerindedir; uzakta Süleymaniye, Sultanahmet, Ayasofya, Çamlıca camileri, Galata ve Kız Kulesi, iki Boğaz köprüsü ve vapurlar görünür.
 - Boğaz canlıdır: turkuaz su dalgalanıp akar; konteyner gemileri, vapurlar, yatlar ve motorbotlar arkalarında köpük izi bırakarak gidip gelir. Kıyılarda kum şeridi, sokaklarda ve parklarda binlerce ağaç (erguvanlar dahil) var; güneş binalara, ağaçlara ve kediye gölge düşürür.
 - Simge yapılar gerçek renk ve dokusuyla modellenmiştir: taş örgülü, kemerli pencereli, korkuluklu ve kurşun külahlı Galata Kulesi; adacığı, kayaları, kubbesi ve bayrağıyla Kız Kulesi.
-- İnsanlar ve arabalar animasyon filmi tarzındadır: yumuşak hatlı, iri gözlü mahalleliler; yuvarlak, renkli arabalar.
+- İnsanlar ve arabalar animasyon filmi tarzındadır: gerçek oranlı, yumuşak hatlarla yontulmuş mahalleliler (kıyafet, saç, şapka, başörtüsü, yüz ayrıntıları ve göz kırpma); yuvarlak, renkli arabalar.
+- Sokak cepheleri yaşar: demir balkonlar, çiçek saksıları, klimalar, çizgili dükkân tenteleri, kapı önü saksıları, sokaklar arası çamaşır ipleri ve sarkan elektrik kabloları.
 - Kamera kedinin arkasından takip eder ve sadece sen çevirince döner: ekranın solunda sürükleyerek yürünür, sağında sürükleyerek etrafa bakılır. **KOŞ** bir anahtardır: bir dokunuşla koşmaya başlarsın, bir daha dokununca yürürsün. Telefon tarayıcısında oynarken sayfa kaymaz, yakınlaşmaz.
 - Sesler: miyav, balık, zıplama, köpek havlaması, araba kornası, dostluk, keşif ve kartpostal sesleri; arkada dalga ve martı sesi ile hicaz makamında ud ve def ezgisi. Üstteki ♪ düğmesi sesi açıp kapatır. Seslerin hepsi kodla üretilir.
 - Kedi gibi davranırsın: **ZIPLA** ile sokak kenarındaki kasaların, alçak duvarların, bankların, çöp konteynerlerinin ve park etmiş arabaların (kaput, tavan, bagaj) üstüne çıkarsın. Yüksekteyken köpekler yetişemez, arabalar çarpamaz; kasa yığınlarının tepesinde bonus balık bekler. Durunca kedi oturur, patisini yalar, sonra yatar. **miyav** mahalleliyi yanına çağırır, ama yakında uyuyan köpeği de uyandırır.
+- **Çatı parkuru:** sokak duvarlarındaki yağmur borularına ve sarmaşıklara doğru yürüyünce kedi tırmanır (yakındaki tırmanma yeri küçük bir okla işaretlenir); tepede çatıya geçer. Kiremit çatılarda yürünür, koşup zıplayarak dar sokakların üstünden karşı çatıya atlanır; bir kat yüksekteki çatının kenarına zıplayınca kedi pençeleriyle tutunup çıkar. Çatılarda ekstra puanlı balıklar bekler; yukarıdayken köpekler peşini bırakır. Yüksekten atlayan kedi dört ayak üstüne düşer.
 - **Harita** düğmesi kamerayı semtin tepesine kaldırır (kuzey yukarıda): sen, hedef, hikâyedeki kişiler, bulunan ve bulunmayan kartpostal yerleri ve köpekler işaretlidir. Sürükleyerek gezilir, iki parmakla yakınlaşılır.
 - Görevler: balık topla, mahalleliyle dost ol, gerçek yerleri keşfet (Kırmızı Mektep, Galata Kulesi, Kız Kulesi, Ayasofya…), kayıp yavruları yuvaya götür.
 - Köpekler devriye gezer ya da uyur (yanından koşarsan uyanır); ana caddelerde araba trafiği var.
@@ -46,7 +52,7 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 
 Melek Teyze'nin turuncu yavrusu Fındık kaybolmuştur. Kedi, mahallenin insanlarıyla konuşup ipuçlarını takip ederek gerçek yerlerden geçer: Fener Rum Lisesi (Kırmızı Mektep), Ahrida Sinagogu, Sveti Stefan (Demir Kilise), Fener İskelesi. Yol boyunca:
 
-- Mahalleliyle konuşmalar (Melek Teyze, Niko, Rıza Reis): insan oranlı, yüzleri boyanmış karakterler; kadınlarda kirpik, ruj ve allık, renkli ayakkabılar.
+- Mahalleliyle konuşmalar (Melek Teyze, Niko, Rıza Reis): insan oranlı, yumuşak hatlı karakterler; kadınlarda kirpik, ruj ve allık, renkli ayakkabılar.
 - Her yerde o yer hakkında gerçek bilgiler veren bir **kartpostal**; ana yolun dışındaki yerlerde (Fethiye Camii, Rum Patrikhanesi, Yanbol Sinagogu, Surp Hireşdagabet) gezerek bulunan ek kartpostallar. Toplam 9 kart.
 - İpucu ve yön oku yalnızca **?** düğmesine basınca ya da uzun süre ilerlenmezse görünür; yol kendin bulunur.
 - Uyuyan köpeği uyandırmadan geçersen "Sessiz pati" bonusu.
@@ -90,13 +96,16 @@ App.tsx                  ekranlar arası geçiş, ilerleme kaydı
 src/game/levels.ts       semtler, görevler, rütbeler, kediler
 src/game/world.ts        harita verisini okuma, çarpışma ızgarası, kaldırımlar, yükseklik, yol bulma
 src/game/furniture.ts    sokak eşyaları: lambalar, konteynerler, park etmiş arabalar, trafik ışıkları, yaya geçitleri
-src/game/engine.ts       oyun kuralları (kedi, zıplama, köpekler, arabalar, görevler, hikâye adımları, puan)
+src/game/engine.ts       oyun kuralları (kedi, zıplama, tırmanma, köpekler, arabalar, görevler, hikâye adımları, puan)
+src/game/roofs.ts        çatı yükseklikleri, tırmanılan borular ve sarmaşıklar (oyun ve 3D şehir ortak kullanır)
 src/game/story.ts        hikâyeler, kartpostallar ve yarışma soruları
 src/three/city.ts        3D şehir: binalar, çatılar, cumbalar, camiler, yollar, kaldırımlar, sokak eşyaları, su, ağaçlar
 src/three/far.ts         semtin dışındaki şehir: arazi, deniz, uzak evler, camiler, kuleler, köprüler, gemiler
 src/three/carshape.ts    yuvarlak çizgi film arabası (hareket eden ve park etmiş arabalar için)
 src/three/landmarks.ts   dokulu Galata Kulesi ve Kız Kulesi modelleri
-src/three/textures.ts    cephe, kiremit, asfalt, kaldırım, grafiti ve yüz dokuları (kodla üretilir)
+src/three/streetlife.ts  cephe ayrıntıları: balkonlar, saksılar, klimalar, tenteler, çamaşır ipleri, kablolar
+src/three/textures.ts    cephe, kiremit, asfalt, kaldırım ve grafiti dokuları (kodla üretilir)
+src/three/sculpt.ts      yumuşak hatlı karakterler için kil gibi yontma (mesafe alanı + yüzey ağı)
 src/three/props.ts       kedi (pozlarıyla), köpek, mahalleli, kasa/duvar/bank, balık, araba, vapur, martı modelleri
 src/three/stage.ts       gökyüzü, ışık, takip kamerası, harita kamerası, hareketli nesneler
 src/screens/Game3DScreen.tsx  3D oyun ekranı, dokunmatik kontroller, konuşma, kartpostal, yarışma, harita

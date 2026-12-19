@@ -6,6 +6,8 @@ import { galataModel, maidenModel } from './landmarks';
 import { carGeos, CAR_PART_COLORS } from './carshape';
 import { furnitureOf, HALF } from '../game/furniture';
 import { GRAFFITI_CELLS } from './textures';
+import { addStreetLife, StreetWall } from './streetlife';
+import { inside, obb, roofsOf } from '../game/roofs';
 import { mulberry } from '../game/iso';
 import { Buf, RGB, V3, rgb, scale, mixRGB, proto, mat } from './geom';
 import { materials, Materials } from './materials';
@@ -31,62 +33,6 @@ const CREAM = rgb('#f3e6cf');
 const LEAD = rgb('#7d8994');
 const STONE = rgb('#e8ddc9');
 const EAVE = rgb('#5e4636');
-
-function inside(x: number, y: number, r: number[]) {
-  let c = false;
-  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
-    const yi = r[i + 1], yj = r[j + 1];
-    if (yi > y !== yj > y && x < ((r[j] - r[i]) * (y - yi)) / (yj - yi) + r[i]) c = !c;
-  }
-  return c;
-}
-
-function circleRing(cx: number, cy: number, r: number, n = 16) {
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) out.push(cx + Math.cos((i / n) * Math.PI * 2) * r, cy + Math.sin((i / n) * Math.PI * 2) * r);
-  return out;
-}
-
-// Smallest rectangle around a footprint: centre, unit axis along the long side, half lengths.
-function obb(r: number[]) {
-  const pts: [number, number][] = [];
-  for (let i = 0; i < r.length; i += 2) pts.push([r[i], r[i + 1]]);
-  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo: [number, number][] = [], hi: [number, number][] = [];
-  for (const p of pts) {
-    while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
-    lo.push(p);
-  }
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i];
-    while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop();
-    hi.push(p);
-  }
-  const hull = lo.slice(0, -1).concat(hi.slice(0, -1));
-  let best = { area: Infinity, cx: 0, cy: 0, ux: 1, uy: 0, a: 0, b: 0 };
-  for (let i = 0; i < hull.length; i++) {
-    const [x0, y0] = hull[i], [x1, y1] = hull[(i + 1) % hull.length];
-    const l = Math.hypot(x1 - x0, y1 - y0);
-    if (l < 1e-6) continue;
-    const ux = (x1 - x0) / l, uy = (y1 - y0) / l;
-    let mina = Infinity, maxa = -Infinity, minb = Infinity, maxb = -Infinity;
-    for (const [x, y] of hull) {
-      const a = x * ux + y * uy, b = -x * uy + y * ux;
-      mina = Math.min(mina, a);
-      maxa = Math.max(maxa, a);
-      minb = Math.min(minb, b);
-      maxb = Math.max(maxb, b);
-    }
-    const area = (maxa - mina) * (maxb - minb);
-    if (area < best.area) {
-      const ca = (mina + maxa) / 2, cb = (minb + maxb) / 2;
-      best = { area, cx: ca * ux - cb * uy, cy: ca * uy + cb * ux, ux, uy, a: (maxa - mina) / 2, b: (maxb - minb) / 2 };
-    }
-  }
-  if (best.a < best.b) best = { ...best, ux: -best.uy, uy: best.ux, a: best.b, b: best.a };
-  return best;
-}
 
 interface Bufs { [k: string]: Buf }
 
@@ -184,6 +130,7 @@ export function buildCity(level: LevelDef, world: World): City {
   let graffitiCount = 0;
   const murals: number[] = [];
 
+  const streetWalls: StreetWall[] = []; // walls that face a street, for balconies, awnings and laundry
   const palette = level.walls.map((w) => mixRGB(rgb(w), CREAM, 0.3));
   const roofs = level.roofs.map((r) => rgb(r));
 
@@ -287,6 +234,8 @@ export function buildCity(level: LevelDef, world: World): City {
             N, [1, 1, 1], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
         }
       }
+      if (kind === 'house' && len >= 2.4 && !blocked(world, (ax + bx) / 2 + nx * 1.5, (ay + by) / 2 + ny * 1.5))
+        streetWalls.push({ ax, ay, bx, by, nx, ny, len, gH, h, lift: Buf.lift, wall });
       if (h > gH + 0.5) {
         const floors = Math.max(1, Math.round((h - gH) / 3));
         const uu = short ? 0.25 * (len / 2.6) : Math.max(1, Math.round(len / 2.6));
@@ -437,6 +386,61 @@ export function buildCity(level: LevelDef, world: World): City {
   });
   Buf.lift = 0;
 
+
+  // balconies, flower boxes, awnings, laundry and cables on the street-facing walls
+  // in their own per-block meshes, so the stage skips them when they are far
+  const lifeBufs = new Map<string, Buf>();
+  const lifeAt = (x: number, y: number) => {
+    const key = `${Math.floor(x / BLOCK)},${Math.floor(y / BLOCK)}`;
+    let b = lifeBufs.get(key);
+    if (!b) lifeBufs.set(key, (b = new Buf()));
+    return b;
+  };
+  addStreetLife(streetWalls, lifeAt, Hin, (x, y) => blocked(world, x, y), level.id.length * 97 + data.buildings.length);
+
+  // drainpipes and vines the cat climbs to the roofs
+  {
+    const PIPE = rgb('#5b5f5a'), COPPER = rgb('#8c6a4c'), STEM = rgb('#5a4a32');
+    const LEAF = [rgb('#3f6e2c'), rgb('#4f7f34'), rgb('#36602a'), rgb('#5d8c3a'), rgb('#6e9a40')];
+    const crnd = mulberry(level.seed * 41 + 3);
+    const cyl = proto('pipe', () => new THREE.CylinderGeometry(1, 1, 1, 6, 1, true));
+    // a flat diamond facing out of the wall (local +x)
+    const ball = proto('leaf', () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0, 1, 0], 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 6 }, () => [1, 0, 0]).flat(), 3));
+      return g;
+    });
+    const box = proto('box', () => new THREE.BoxGeometry(1, 1, 1));
+    for (const c of roofsOf(world).climbs) {
+      const b = lifeAt(c.x, c.y);
+      const px = c.x + c.nx * 0.09, py = c.y + c.ny * 0.09;
+      const h = c.top - c.bottom + 0.15;
+      const ry = Math.atan2(-c.ny, c.nx);
+      if (!c.ivy) {
+        const col = crnd() < 0.3 ? COPPER : PIPE;
+        b.add(cyl, mat(px, c.bottom + h / 2, py, 0.065, h, 0.065), col);
+        // the shoe at the foot and the brackets holding it to the wall
+        b.add(cyl, mat(px + c.nx * 0.06, c.bottom + 0.1, py + c.ny * 0.06, 0.08, 0.2, 0.08, 0, 0, 0.5), col);
+        for (let y = 1.4; y < h - 0.3; y += 1.8) b.add(box, mat(px - c.nx * 0.05, c.bottom + y, py - c.ny * 0.05, 0.1, 0.05, 0.16, ry), scale(col, 0.8));
+        // the gutter it drains along the eaves
+        b.add(box, mat(px - c.nx * 0.02, c.top + 0.02, py - c.ny * 0.02, 0.18, 0.12, 2.4, ry), scale(col, 0.9));
+      } else {
+        // an old vine: a twisting stem and clumps of leaves all the way up
+        b.add(cyl, mat(px, c.bottom + h / 2, py, 0.05, h, 0.05), STEM);
+        // small leaves lying flat on the wall, spreading wider toward the bottom
+        const ux = -c.ny, uy = c.nx;
+        for (let y = 0.15; y < h + 0.15; y += 0.1) {
+          const spread = 0.25 + 0.45 * Math.max(0, 1 - y / h);
+          const side = (crnd() - 0.5) * 2 * spread;
+          const s = 0.14 + crnd() * 0.11;
+          const o = 0.05 + crnd() * 0.06;
+          b.add(ball, mat(px + ux * side + c.nx * o, c.bottom + y, py + uy * side + c.ny * o, s * 0.35, s, s * 1.25, ry, 0, (crnd() - 0.5) * 1.2),
+            LEAF[Math.floor(crnd() * LEAF.length)]);
+        }
+      }
+    }
+  }
 
   // ---------------------------------------------------------------- ground
   const { size, cols, cells } = data.ground;
@@ -889,6 +893,11 @@ export function buildCity(level: LevelDef, world: World): City {
   for (const b of carBufs.values()) {
     const m = new THREE.Mesh(b.geometry(), mats.plain);
     m.userData.reach = 320;
+    group.add(m);
+  }
+  for (const b of lifeBufs.values()) {
+    const m = new THREE.Mesh(b.geometry(), mats.plain);
+    m.userData.reach = 380;
     group.add(m);
   }
   if (!glow.empty) group.add(new THREE.Mesh(glow.geometry(), mats.glow));

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
-import { Game, nextTarget, getWorld, hintOn, floorAt } from '../game/engine';
+import { Game, nextTarget, getWorld, hintOn, floorUnder } from '../game/engine';
+import { roofsOf, topAt, climbsNear } from '../game/roofs';
 import { CARDS } from '../game/story';
-import { blocked, heightAt, onWalk, CURB, regionAt } from '../game/world';
+import { heightAt, onWalk, CURB, regionAt } from '../game/world';
 import { furnitureOf, lightState, Light } from '../game/furniture';
 import { mulberry } from '../game/iso';
 import { buildCity, City } from './city';
@@ -98,6 +99,19 @@ export class Stage {
   private game: Game | null = null;
   private dist = 6.2;
   private catY = 0;
+  private tilt = 0;
+  // two stacked chevrons: "you can climb here"
+  private climbHint = (() => {
+    const g = new THREE.Group();
+    const m = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, fog: true });
+    for (const y of [0, 0.22]) {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.2, 4, 1, true), m);
+      c.position.y = y;
+      g.add(c);
+    }
+    g.visible = false;
+    return g;
+  })();
   private lights: { list: Light[]; mesh: THREE.InstancedMesh } | null = null;
   private culled: { o: THREE.Object3D; x: number; z: number; r: number; reach: number }[] = [];
   private pose: P.CatPose = { sit: 0, lie: 0, groom: 0, air: 0, up: false };
@@ -208,6 +222,7 @@ export class Stage {
     this.nest = g.nest ? (add(P.makeNest()) as THREE.Group) : null;
     if (this.nest && g.nest) this.nest.position.set(g.nest.x, this.gnd(g.nest.x, g.nest.y), g.nest.y);
     add(this.beacon);
+    add(this.climbHint);
     this.catY = this.gnd(g.cat.x, g.cat.y);
 
     // traffic lights: three lamps per head, lit in turn by the game clock
@@ -367,7 +382,10 @@ export class Stage {
     this.catY = Math.abs(floorY - this.catY) > 2 ? floorY : this.catY + (floorY - this.catY) * Math.min(1, dt * 16);
     this.cat.root.position.set(c.x, this.catY + c.z, c.y);
     this.cat.root.rotation.y = -c.heading;
-    P.animate(this.cat, c.phase * 1.1, Math.min(1, c.speed / 6), t);
+    // nose up against the wall while climbing a pipe
+    this.tilt += ((c.climb >= 0 ? 1.1 : 0) - this.tilt) * Math.min(1, dt * 12);
+    this.cat.root.rotation.z = this.tilt;
+    P.animate(this.cat, c.phase * 1.1, c.climb >= 0 || c.mantle ? 0.8 : Math.min(1, c.speed / 6), t);
     // standing still for a while the cat sits, washes a paw, then lies down
     const ps = this.pose, ease = Math.min(1, dt * 6);
     ps.sit += ((c.idle > 2.5 && c.idle < 16 ? 1 : 0) - ps.sit) * ease;
@@ -376,7 +394,25 @@ export class Stage {
     ps.air += ((c.grounded ? 0 : 1) - ps.air) * Math.min(1, dt * 14);
     ps.up = c.vz > 0;
     P.posePet(this.cat, ps, t);
-    this.cat.root.children[1].position.y = 0.03 + (floorAt(g.perches, c.x, c.y, c.z) - c.z) / 1.7; // the shadow stays on what is below
+    this.cat.root.children[1].position.y = 0.03 + (floorUnder(g, c.x, c.y, c.z) - c.z) / 1.7; // the shadow stays on what is below
+    this.cat.root.children[1].visible = c.climb < 0;
+    // a small arrow over the nearest pipe the cat could climb
+    {
+      let best = -1, bd = 7;
+      if (c.climb < 0 && c.z < 1.2) {
+        for (const k of climbsNear(g.world, c.x, c.y, 7)) {
+          const cl = roofsOf(g.world).climbs[k];
+          const d = Math.hypot(cl.x - c.x, cl.y - c.y);
+          if (d < bd) { bd = d; best = k; }
+        }
+      }
+      this.climbHint.visible = best >= 0;
+      if (best >= 0) {
+        const cl = roofsOf(g.world).climbs[best];
+        this.climbHint.position.set(cl.x + cl.nx * 0.35, cl.bottom + 1.6 + Math.sin(t * 3) * 0.12, cl.y + cl.ny * 0.35);
+        this.climbHint.rotation.y = t * 1.5;
+      }
+    }
     this.cat.root.visible = c.inv <= 0 || Math.floor(t * 12) % 2 === 0;
 
     // dogs
@@ -404,7 +440,7 @@ export class Stage {
       o.px = k.x;
       o.py = k.y;
       o.a.root.visible = k.state !== 'hidden';
-      o.a.root.position.set(k.x, this.gnd(k.x, k.y) + (k.state === 'wait' ? Math.abs(Math.sin(t * 3 + i)) * 0.15 : 0), k.y);
+      o.a.root.position.set(k.x, this.gnd(k.x, k.y) + (k.z ?? 0) + (k.state === 'wait' ? Math.abs(Math.sin(t * 3 + i)) * 0.15 : 0), k.y);
       o.a.root.rotation.y = -o.h;
       P.animate(o.a, k.phase * 1.4, moving ? 1 : 0, t + i * 2);
     });
@@ -523,15 +559,18 @@ export class Stage {
     const back = [-Math.cos(this.cam.yaw), -Math.sin(this.cam.yaw)];
     let free = want;
     const w = g.world;
+    const eye = this.catY + 0.6 + c.z;
     for (let s = 0.8; s < want * Math.cos(this.cam.pitch); s += 0.4) {
-      if (blocked(w, c.x + back[0] * s, c.y + back[1] * s) && !this.isWaterAt(c.x + back[0] * s, c.y + back[1] * s)) {
+      const sx = c.x + back[0] * s, sy = c.y + back[1] * s;
+      // a building is in the way only where it stands taller than the line to the camera
+      if (topAt(w, sx, sy, false) > eye + s * Math.tan(this.cam.pitch) - 0.2 && !this.isWaterAt(sx, sy)) {
         free = Math.max(2.6, s - 0.4) / Math.cos(this.cam.pitch);
         break;
       }
     }
     this.dist += (Math.min(want, free) - this.dist) * Math.min(1, dt * (free < this.dist ? 12 : 3));
     const d = this.dist;
-    const tx = c.x, ty = this.catY + 0.6 + c.z * 0.8, tz = c.y;
+    const tx = c.x, ty = this.catY + 0.6 + c.z * (c.z > 2 ? 1 : 0.8), tz = c.y;
     this.camera.position.set(
       tx + back[0] * d * Math.cos(this.cam.pitch),
       ty + d * Math.sin(this.cam.pitch) + 0.6,

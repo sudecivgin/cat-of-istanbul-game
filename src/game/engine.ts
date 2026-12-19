@@ -3,8 +3,10 @@ import { mulberry, screenToWorldDir } from './iso';
 import { STORIES, StoryDef, Line, Question, QUESTIONS } from './story';
 import { furnitureOf, lightState, Light } from './furniture';
 import {
-  World, Spot, buildWorld, free, pointAt, findPlace, nearestSpot, findPath, latLonToWorld, reachable,
+  World, Spot, buildWorld, free, free as freeAt, pointAt, findPlace, nearestSpot, findPath, latLonToWorld, reachable,
+  heightAt,
 } from './world';
+import { topAt, roofsOf, climbsNear } from './roofs';
 
 // dx/dy are a screen direction for the 2D view, or a world direction (x east, y south) when world is set.
 export interface Input { dx: number; dy: number; sprint: boolean; world?: boolean; jump?: boolean; meow?: boolean }
@@ -27,11 +29,15 @@ export interface Cat {
   x: number; y: number; face: 1 | -1; heading: number; phase: number; moving: boolean; inv: number;
   lives: number; maxLives: number; stamina: number; sprinting: boolean; speed: number; skin: CatSkin;
   z: number; vz: number; grounded: boolean; idle: number; meow: number; // height, jump, seconds standing still, meow cooldown
+  climb: number; // the drainpipe or vine it is going up, -1 when not climbing
+  mantle: { t: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number } | null; // pulling itself up onto a ledge
+  peak: number; // highest point of the current fall
+  tips: number; // climbing hints already shown, as bits
 }
 export interface Fish { x: number; y: number; got: boolean; bob: number; story?: boolean; hidden?: boolean; z?: number }
 export interface Friend { x: number; y: number; type: FriendType; prog: number; done: boolean; face: 1 | -1 }
 export interface Landmark { label: string; x: number; y: number; tx: number; ty: number; found: boolean }
-export interface Kitten { x: number; y: number; state: 'hidden' | 'wait' | 'follow' | 'home'; skin: CatSkin; phase: number; face: 1 | -1; story?: boolean }
+export interface Kitten { z?: number; x: number; y: number; state: 'hidden' | 'wait' | 'follow' | 'home'; skin: CatSkin; phase: number; face: 1 | -1; story?: boolean }
 export interface Dog {
   x: number; y: number; road: number; s: number; dir: number; st: 'patrol' | 'sleep' | 'chase' | 'return';
   path: number[] | null; repath: number; chaseT: number; cool: number; face: 1 | -1; phase: number; stuck: number;
@@ -236,6 +242,21 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     }
   }
 
+  // fish up on the roofs, a few steps in from the drainpipes near the places to go
+  {
+    const roofs = roofsOf(world);
+    const ups = roofs.climbs.filter((cl) => centres.some(([cx, cy]) => d2(cl.x, cl.y, cx, cy) < 120) && d2(cl.x, cl.y, start.x, start.y) > 10);
+    const got: { x: number; y: number }[] = [];
+    for (const cl of ups.sort((a, b) => d2(a.x, a.y, start.x, start.y) - d2(b.x, b.y, start.x, start.y))) {
+      if (got.length >= 6) break;
+      const x = cl.x - cl.nx * 3, y = cl.y - cl.ny * 3;
+      const t = topRel(world, x, y);
+      if (!Number.isFinite(t) || got.some((q) => d2(q.x, q.y, x, y) < 40)) continue;
+      got.push({ x, y });
+      fish.push({ x, y, got: false, bob: (x * 7.3) % 6, z: t });
+    }
+  }
+
   let story: StoryRun | null = null;
   let nest = nestSpot ? { x: nestSpot.x, y: nestSpot.y } : null;
   if (sd) {
@@ -293,7 +314,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   const skin = CATS.find((c) => c.id === skinId) ?? CATS[0];
   return {
     level, world, rank, t: 0, over: null,
-    cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin, z: 0, vz: 0, grounded: true, idle: 0, meow: 0 },
+    cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin, z: 0, vz: 0, grounded: true, idle: 0, meow: 0, climb: -1, mantle: null, peak: 0, tips: 0 },
     fish, friends, landmarks, kittens, nest, dogs, cars, perches, story, free: false,
     perchCells: cellsOf(perches), lights: lightsByRoad(furn.lights),
     score: 0, hits: 0,
@@ -303,7 +324,22 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   };
 }
 
-function step(w: World, e: { x: number; y: number }, dx: number, dy: number, r: number) {
+// the cat's own test: a wall stops it only where its top is above the cat's paws
+function catFree(w: World, x: number, y: number, r: number, z: number) {
+  for (const [ox, oy] of CORNERS) if (topRel(w, x + ox * r, y + oy * r) > z + STEP) return false;
+  return true;
+}
+const CORNERS = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+const STEP = 0.5; // what the cat steps up onto without jumping
+// height of the top standing at (x, y) above the street there: Infinity for a wall it cannot
+// get onto, -Infinity for open ground
+export function topRel(w: World, x: number, y: number) {
+  const t = topAt(w, x, y);
+  return t === Infinity || t === -Infinity ? t : t - heightAt(w, x, y) - 0.19;
+}
+
+function step(w: World, e: { x: number; y: number }, dx: number, dy: number, r: number, z?: number) {
+  const free = z === undefined ? freeAt : (w2: World, x: number, y: number, rr: number) => catFree(w2, x, y, rr, z);
   if (free(w, e.x + dx, e.y + dy, r)) {
     e.x += dx;
     e.y += dy;
@@ -321,11 +357,11 @@ function step(w: World, e: { x: number; y: number }, dx: number, dy: number, r: 
   return false;
 }
 
-function move(w: World, e: { x: number; y: number }, vx: number, vy: number, dt: number, r: number) {
+function move(w: World, e: { x: number; y: number }, vx: number, vy: number, dt: number, r: number, z?: number) {
   const dist = Math.hypot(vx, vy) * dt;
   const n = Math.max(1, Math.ceil(dist / 0.3));
   let moved = false;
-  for (let i = 0; i < n; i++) moved = step(w, e, (vx * dt) / n, (vy * dt) / n, r) || moved;
+  for (let i = 0; i < n; i++) moved = step(w, e, (vx * dt) / n, (vy * dt) / n, r, z) || moved;
   return moved;
 }
 
@@ -347,7 +383,7 @@ function hurt(g: Game, why: string, fx: number, fy: number) {
   c.inv = 2;
   g.shake = 0.45;
   const l = Math.hypot(c.x - fx, c.y - fy) || 1;
-  move(g.world, c, ((c.x - fx) / l) * 30, ((c.y - fy) / l) * 30, 0.1, 0.5);
+  if (c.climb < 0 && !c.mantle) move(g.world, c, ((c.x - fx) / l) * 30, ((c.y - fy) / l) * 30, 0.1, 0.5, c.z);
   toast(g, why);
   g.events.push('hurt');
   g.hud++;
@@ -371,54 +407,87 @@ export function update(g: Game, dt: number, input: Input) {
   c.stamina = c.sprinting ? Math.max(0, c.stamina - dt * 0.35) : Math.min(1, c.stamina + dt * 0.18);
   c.speed = mag > 0.12 ? (c.sprinting ? 10 : 6) * (1 + 0.03 * g.rank) * mag : 0;
   c.moving = c.speed > 0;
+  let wx = 0, wy = 0;
   if (c.moving) {
-    let wx: number, wy: number;
     if (input.world) {
       const l = Math.hypot(input.dx, input.dy) || 1;
       wx = input.dx / l;
       wy = input.dy / l;
     } else [wx, wy] = screenToWorldDir(input.dx, input.dy);
-    const ox = c.x, oy = c.y;
-    move(w, c, wx * c.speed * (c.grounded ? 1 : 1.1), wy * c.speed * (c.grounded ? 1 : 1.1), dt, input.world ? 0.4 : 0.55);
-    // a perch taller than the cat's paws is a wall; slide along it if possible
-    if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) {
-      const nx = c.x, ny = c.y;
-      c.x = nx; c.y = oy;
+  }
+  c.meow = Math.max(0, c.meow - dt);
+
+  if (c.climb >= 0) climbing(g, input, wx, wy, dt);
+  else if (c.mantle) {
+    // pull up first, then step in over the edge
+    const m = c.mantle;
+    m.t = Math.min(1, m.t + dt / 0.34);
+    const up = Math.min(1, m.t * 1.6), over = Math.max(0, (m.t - 0.35) / 0.65);
+    const e = (k: number) => k * k * (3 - 2 * k);
+    c.z = m.z0 + (m.z1 - m.z0) * e(up);
+    c.x = m.x0 + (m.x1 - m.x0) * e(over);
+    c.y = m.y0 + (m.y1 - m.y0) * e(over);
+    c.phase += dt * 10;
+    if (m.t >= 1) {
+      c.mantle = null;
+      c.grounded = true;
+      c.vz = 0;
+      c.peak = c.z;
+      onRoof(g);
+    }
+  } else {
+    if (c.moving) {
+      const ox = c.x, oy = c.y;
+      move(w, c, wx * c.speed * (c.grounded ? 1 : 1.1), wy * c.speed * (c.grounded ? 1 : 1.1), dt, input.world ? 0.4 : 0.55, c.z);
+      // a perch taller than the cat's paws is a wall; slide along it if possible
       if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) {
-        c.x = ox; c.y = ny;
-        if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) { c.x = ox; c.y = oy; }
+        const nx = c.x, ny = c.y;
+        c.x = nx; c.y = oy;
+        if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) {
+          c.x = ox; c.y = ny;
+          if (perchAt(near(g, c.x, c.y), c.x, c.y, c.z + 0.15, 0.25)) { c.x = ox; c.y = oy; }
+        }
+      }
+      if (Math.abs(input.dx) > 0.12) c.face = input.dx > 0 ? 1 : -1;
+      // turn smoothly toward the walking direction
+      const want = Math.atan2(wy, wx);
+      let dh = want - c.heading;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      c.heading += dh * Math.min(1, dt * 12);
+      c.phase += dt * c.speed * 1.7;
+      grab(g, wx, wy);
+    }
+
+    // ---- jumping: up to about 1.3 m, landing on whatever top is under the paws
+    if (input.jump && c.grounded && c.climb < 0 && !c.mantle) {
+      c.vz = 7.6;
+      c.grounded = false;
+      c.peak = c.z;
+      g.events.push('jump');
+    }
+    if (c.climb < 0 && !c.mantle) {
+      const floor = floorUnder(g, c.x, c.y, c.z);
+      if (!c.grounded) {
+        c.vz -= 22 * dt;
+        c.z += c.vz * dt;
+        c.peak = Math.max(c.peak, c.z);
+        if (c.z <= floor && c.vz <= 0) {
+          c.z = floor;
+          c.vz = 0;
+          c.grounded = true;
+          if (c.peak - floor > 3.5 && !g.toast) toast(g, 'Kedi gibi, dört ayak üstüne!', 1.4);
+          else if (floor > 0.9 && floor < 2 && !g.toast) toast(g, 'Yukarıdasın, köpekler yetişemez.', 1.6);
+          c.peak = floor;
+        }
+      } else if (floor > c.z) c.z = floor; // up a step or a roof's slope
+      else if (floor >= c.z - 0.25) c.z = floor; // down a roof's slope
+      else {
+        // walked off the edge
+        c.grounded = false;
+        c.vz = 0;
+        c.peak = c.z;
       }
     }
-    if (Math.abs(input.dx) > 0.12) c.face = input.dx > 0 ? 1 : -1;
-    // turn smoothly toward the walking direction
-    const want = Math.atan2(wy, wx);
-    let dh = want - c.heading;
-    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-    c.heading += dh * Math.min(1, dt * 12);
-    c.phase += dt * c.speed * 1.7;
-  }
-
-  // ---- jumping: up to about 1.2 m, landing on whatever top is under the paws
-  c.meow = Math.max(0, c.meow - dt);
-  if (input.jump && c.grounded) {
-    c.vz = 7.2;
-    c.grounded = false;
-    g.events.push('jump');
-  }
-  const floor = floorAt(near(g, c.x, c.y), c.x, c.y, c.z);
-  if (!c.grounded) {
-    c.vz -= 22 * dt;
-    c.z += c.vz * dt;
-    if (c.z <= floor && c.vz <= 0) {
-      c.z = floor;
-      c.vz = 0;
-      c.grounded = true;
-      if (floor > 0.9 && !g.toast) toast(g, 'Yukarıdasın, köpekler yetişemez.', 1.6);
-    }
-  } else if (floor < c.z - 0.02) {
-    // walked off the edge
-    c.grounded = false;
-    c.vz = 0;
   }
   c.idle = c.moving || !c.grounded ? 0 : c.idle + dt;
 
@@ -442,11 +511,11 @@ export function update(g: Game, dt: number, input: Input) {
 
   // ---- fish
   for (const f of g.fish) {
-    if (!f.got && !f.hidden && d2(f.x, f.y, c.x, c.y) < 1.9 && Math.abs((f.z ?? 0) - c.z) < 0.5) {
+    if (!f.got && !f.hidden && d2(f.x, f.y, c.x, c.y) < 1.9 && Math.abs((f.z ?? 0) - c.z) < 0.7) {
       f.got = true;
       if (f.z) {
-        gain(g, f.x, f.y, POINTS.fish * 2);
-        toast(g, 'Yüksekteki balığı kaptın!', 1.8);
+        gain(g, f.x, f.y, POINTS.fish * (f.z > 2.5 ? 3 : 2));
+        toast(g, f.z > 2.5 ? 'Çatıdaki balığı kaptın!' : 'Yüksekteki balığı kaptın!', 1.8);
         g.events.push('fish');
         continue;
       }
@@ -465,7 +534,7 @@ export function update(g: Game, dt: number, input: Input) {
   // ---- neighbours: stay close for a moment to be petted
   for (const f of g.friends) {
     if (f.done) continue;
-    if (d2(f.x, f.y, c.x, c.y) < 3.4) {
+    if (d2(f.x, f.y, c.x, c.y) < 3.4 && c.z < 1.6) {
       f.prog += dt / 1.3;
       f.face = c.x > f.x ? 1 : -1;
       if (f.prog >= 1) {
@@ -509,6 +578,10 @@ export function update(g: Game, dt: number, input: Input) {
         k.phase += dt * sp * 1.7;
         k.face = leader.x - k.x > 0 ? 1 : -1;
       }
+      // up and down after the cat: on the roof under its paws, else on the street
+      const t = topRel(w, k.x, k.y);
+      const kz = Number.isFinite(t) ? Math.max(0, t) : 0;
+      k.z = (k.z ?? 0) + (kz - (k.z ?? 0)) * Math.min(1, dt * 8);
       leader = k;
       if (g.nest && d2(k.x, k.y, g.nest.x, g.nest.y) < 4) {
         k.state = 'home';
@@ -542,7 +615,7 @@ export function update(g: Game, dt: number, input: Input) {
       dog.x = x;
       dog.y = y;
       dog.phase += dt * 4;
-      if (d < 13 && dog.cool <= 0 && c.inv <= 0) {
+      if (d < 13 && dog.cool <= 0 && c.inv <= 0 && c.z < 2) {
         dog.st = 'chase';
         dog.chaseT = 0;
         dog.path = null;
@@ -681,7 +754,7 @@ function updateStory(g: Game, dt: number) {
   let ok = false;
   switch (step.kind) {
     case 'talk':
-      ok = d2(tg.x, tg.y, c.x, c.y) < 3.2;
+      ok = d2(tg.x, tg.y, c.x, c.y) < 3.2 && c.z < 2;
       break;
     case 'goto':
       ok = d2(tg.x, tg.y, c.x, c.y) < 9;
@@ -800,6 +873,111 @@ export function wander(g: Game) {
   g.cat.inv = 2;
   toast(g, `${g.level.name} artık senin. Keyfine bak!`, 3);
   g.hud++;
+}
+
+const TIP_PIPE = 1, TIP_ROOF = 2, TIP_LEDGE = 4;
+
+// Up on a roof: tell the player once what they can do there.
+function onRoof(g: Game) {
+  const c = g.cat;
+  if (c.z > 2.5 && !(c.tips & TIP_ROOF)) {
+    c.tips |= TIP_ROOF;
+    toast(g, 'Çatıdasın! Koşup zıplayarak çatıdan çatıya geçebilirsin.', 3);
+  }
+}
+
+// Walking into a drainpipe starts climbing it; jumping at a ledge in reach pulls the cat up onto it.
+function grab(g: Game, wx: number, wy: number) {
+  const { world: w, cat: c } = g;
+  const r = roofsOf(w);
+  for (const k of climbsNear(w, c.x, c.y, 1.6)) {
+    const cl = r.climbs[k];
+    const bx = cl.x + cl.nx * 0.35, by = cl.y + cl.ny * 0.35;
+    const toward = -(wx * cl.nx + wy * cl.ny);
+    const top = cl.top - heightAt(w, bx, by) - 0.19;
+    if (toward > 0.45 && Math.hypot(c.x - bx, c.y - by) < 1.1 && c.z < top - 1) {
+      c.climb = k;
+      c.grounded = false;
+      c.vz = 0;
+      c.x = bx;
+      c.y = by;
+      c.heading = Math.atan2(-cl.ny, -cl.nx);
+      if (!(c.tips & TIP_PIPE)) {
+        c.tips |= TIP_PIPE;
+        toast(g, cl.ivy ? 'Sarmaşığa tırmanıyorsun, yukarı devam!' : 'Borudan tırmanıyorsun, yukarı devam!', 2.2);
+      }
+      g.events.push('jump');
+      return;
+    }
+  }
+  if (c.grounded) return;
+  // a ledge just ahead: a roof top or a wall within reach of the paws
+  const px = c.x + wx * 0.7, py = c.y + wy * 0.7;
+  const t = topRel(w, px, py);
+  if (!Number.isFinite(t) || t <= c.z + STEP || t - c.z > 2.1) return;
+  const x1 = c.x + wx * 1.2, y1 = c.y + wy * 1.2;
+  let z1 = topRel(w, x1, y1);
+  if (!Number.isFinite(z1) || Math.abs(z1 - t) > 1) z1 = t;
+  c.mantle = { t: 0, x0: c.x, y0: c.y, z0: c.z, x1: Number.isFinite(topRel(w, x1, y1)) ? x1 : px, y1: Number.isFinite(topRel(w, x1, y1)) ? y1 : py, z1 };
+  c.vz = 0;
+  if (!(c.tips & TIP_LEDGE)) {
+    c.tips |= TIP_LEDGE;
+    toast(g, 'Pençelerinle tutunup çıktın!', 1.6);
+  }
+}
+
+// Going up a pipe: push toward the wall to climb, away from it to let go; jump to leap off.
+function climbing(g: Game, input: Input, wx: number, wy: number, dt: number) {
+  const { world: w, cat: c } = g;
+  const cl = roofsOf(w).climbs[c.climb];
+  const top = cl.top - heightAt(w, c.x, c.y) - 0.19;
+  const toward = -(wx * cl.nx + wy * cl.ny);
+  c.heading = Math.atan2(-cl.ny, -cl.nx);
+  c.moving = false;
+  c.speed = 0;
+  const off = () => {
+    c.climb = -1;
+    c.grounded = false;
+    c.peak = c.z;
+    c.x = cl.x + cl.nx * 0.75;
+    c.y = cl.y + cl.ny * 0.75;
+  };
+  if (input.jump) {
+    off();
+    c.vz = 4.5;
+    c.heading += Math.PI;
+    g.events.push('jump');
+    return;
+  }
+  const mag = Math.hypot(wx, wy);
+  if (mag > 0.1 && toward < -0.5) {
+    off();
+    c.vz = 0;
+    return;
+  }
+  if (mag > 0.1) {
+    c.z = Math.min(top, c.z + (input.sprint ? 6 : 4.2) * dt);
+    c.phase += dt * 9;
+  }
+  if (c.z >= top - 0.02) {
+    // over the gutter and onto the roof
+    const x1 = cl.x - cl.nx * 0.9, y1 = cl.y - cl.ny * 0.9;
+    const z1 = topRel(w, x1, y1);
+    if (!Number.isFinite(z1)) {
+      off();
+      return;
+    }
+    c.climb = -1;
+    c.mantle = { t: 0.45, x0: c.x, y0: c.y, z0: c.z, x1, y1, z1 };
+  }
+}
+
+// The highest thing under the cat it can stand on, below `z`: a crate, a car, a roof.
+export function floorUnder(g: Game, x: number, y: number, z: number) {
+  let f = floorAt(near(g, x, y), x, y, z);
+  const t = topRel(g.world, x, y);
+  if (Number.isFinite(t) && t <= z + STEP && t > f) f = t;
+  return f;
 }
 
 function inPerch(p: Perch, x: number, y: number, m: number) {

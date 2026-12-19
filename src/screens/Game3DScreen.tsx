@@ -8,6 +8,7 @@ import { LevelDef, MISSION_LABEL, MissionKey } from '../game/levels';
 import { Game, createGame, update, result, Input, askHint, hintOn, finishStory, StoryEvent, wander } from '../game/engine';
 import { CARDS, cardsOf } from '../game/story';
 import { Stage } from '../three/stage';
+import { roofsOf } from '../game/roofs';
 import { COLORS, FONTS, TEXT_SHADOW } from '../ui/theme';
 import { Btn, Modal, Stars } from '../ui/kit';
 
@@ -119,7 +120,7 @@ export function Game3DScreen(props: {
       st.zoom = zoom;
       st.setGame(g);
       stage.current = st;
-      if (Platform.OS === 'web') Object.assign(globalThis, { __game: g, __stage: st }); // lets browser tests inspect the run
+      if (Platform.OS === 'web') Object.assign(globalThis, { __game: g, __stage: st, __roofs: roofsOf(g.world) }); // lets browser tests inspect the run
       setHud(snap(g, st));
       go('intro');
       let last = Date.now();

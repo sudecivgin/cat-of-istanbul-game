@@ -3,7 +3,8 @@ import type { CatSkin } from '../game/levels';
 import type { FriendType } from '../game/engine';
 import { materials } from './materials';
 import { Buf, rgb } from './geom';
-import { faceTexture, FaceLook, wakeTexture } from './textures';
+import { wakeTexture } from './textures';
+import { Sculpt } from './sculpt';
 import { carGeos, CAR_PART_COLORS } from './carshape';
 
 // Low-poly stand-ins for the animals, people and vehicles. Models face +x; y is up.
@@ -161,88 +162,219 @@ export function lieDown(a: Animal, on: boolean) {
 }
 
 // ---- people
-
-const lathes = new Map<string, THREE.BufferGeometry>();
-// A body part turned from a profile of [radius, height] points.
-function lathe(key: string, prof: [number, number][], seg = 16) {
-  let g = lathes.get(key);
-  if (!g) {
-    g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg);
-    lathes.set(key, g);
-  }
-  return g;
-}
-const TAPER = new THREE.CylinderGeometry(0.8, 1, 1, 10); // a limb, thinner at the top
-const caps = new Map<string, THREE.BufferGeometry>();
-// A soft limb with round ends, r thick and len long between the ends' centres, along y.
-function cap(r: number, len: number) {
-  const k = `${r.toFixed(3)}:${len.toFixed(3)}`;
-  let g = caps.get(k);
-  if (!g) caps.set(k, (g = new THREE.CapsuleGeometry(r, len, 5, 14)));
-  return g;
-}
-const HALF = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+// Sculpted like animated-film characters: soft clay bodies (sculpt.ts) with big round heads,
+// big eyes, chunky hands and shoes. Each person is a body, a head and two arms, so the head can
+// look around and the arms can wave.
 
 interface Look {
   top: string; bottom: string; skin: string; hair: string; shoes: string; sole: string;
-  face: Omit<FaceLook, 'skin'>;
+  iris: string; brow: string; lips?: string; lashes?: boolean; blush: number; old?: boolean; child?: boolean;
   slim: number; // 1 = average build; women are narrower in the waist and arms
-  skirt?: boolean; scarf?: string; cap?: 'flat' | 'beanie'; beard?: string; moustache?: string; longHair?: boolean; earrings?: boolean;
-  vest?: string; apron?: string; bag?: string; tote?: string; backpack?: string; rod?: boolean; tray?: boolean; cane?: boolean;
+  belly?: number; bust?: boolean; hunch?: number; sleeve?: 'long' | 'short';
+  hairStyle: 'short' | 'long' | 'scarf' | 'beanie' | 'flatcap' | 'kid';
+  skirt?: boolean; scarf?: string; beard?: string; moustache?: string; earrings?: boolean; boots?: boolean;
+  vest?: string; apron?: string; bag?: string; tote?: string; backpack?: string; rod?: boolean; tray?: boolean; cane?: boolean; hat?: string;
   scale: number; head: number; // head is made larger for children
 }
 
 const LOOKS: Record<FriendType, Look> = {
   teyze: {
-    top: '#7b4a63', bottom: '#3b3a4d', skin: '#e6bba0', hair: '#5a4034', shoes: '#8a2c3c', sole: '#3a2a26', slim: 0.84,
-    skirt: true, scarf: '#7f8fb5', bag: '#6b3f2a', earrings: true, scale: 0.97, head: 1,
-    face: { iris: '#5b4636', brow: '#6b5246', lips: '#b44a5c', lashes: true, blush: 0.6, lines: true },
+    top: '#8a4f6c', bottom: '#454459', skin: '#ecc6aa', hair: '#5a4034', shoes: '#8a2c3c', sole: '#3a2a26', slim: 0.95, belly: 0.03, bust: true,
+    skirt: true, hairStyle: 'scarf', scarf: '#7f93c4', bag: '#6b3f2a', earrings: true, scale: 0.95, head: 1.2, sleeve: 'long',
+    iris: '#5b4636', brow: '#6b5246', lips: '#b44a5c', lashes: true, blush: 0.7, old: true,
   },
   abla: {
-    top: '#d98b3a', bottom: '#3e5f8f', skin: '#efc6a8', hair: '#5a2e1e', shoes: '#d23b3b', sole: '#f4f1ea', slim: 0.76,
-    longHair: true, earrings: true, tote: '#ebe2cf', scale: 0.98, head: 1,
-    face: { iris: '#4a7356', brow: '#4a2e22', lips: '#c33a52', lashes: true, blush: 0.8 },
+    top: '#e0913e', bottom: '#3e5f8f', skin: '#f1c9aa', hair: '#5a2e1e', shoes: '#d8413f', sole: '#f4f1ea', slim: 0.8, bust: true,
+    hairStyle: 'long', earrings: true, tote: '#ebe2cf', scale: 0.98, head: 1.2, sleeve: 'short',
+    iris: '#4a7356', brow: '#4a2e22', lips: '#c33a52', lashes: true, blush: 0.8,
   },
   simitci: {
-    top: '#f1ede4', bottom: '#3d3d45', skin: '#d6a07c', hair: '#2f241e', shoes: '#3b2a20', sole: '#1e1a18', slim: 1,
-    vest: '#5a6b4a', apron: '#e9e2d0', moustache: '#2f241e', tray: true, scale: 1.02, head: 1,
-    face: { iris: '#3b2a20', brow: '#2f241e', lips: '#a86a5c' },
+    top: '#f1ede4', bottom: '#3d3d45', skin: '#dcae90', hair: '#2f241e', shoes: '#3b2a20', sole: '#1e1a18', slim: 1, belly: 0.03,
+    hairStyle: 'short', vest: '#5a6b4a', apron: '#ebe4d2', moustache: '#2f241e', tray: true, scale: 1.02, head: 1.2, sleeve: 'long',
+    iris: '#3b2a20', brow: '#2f241e', blush: 0.15,
   },
   balikci: {
-    top: '#2e4a6e', bottom: '#2c2c31', skin: '#c98f6c', hair: '#8a8580', shoes: '#3e5a3a', sole: '#22261f', slim: 1.04,
-    cap: 'beanie', beard: '#9a958e', rod: true, scale: 1.03, head: 1,
-    face: { iris: '#4a6a80', brow: '#8a8580', lips: '#9e6457', lines: true },
+    top: '#2e4a6e', bottom: '#2c2c31', skin: '#d0a083', hair: '#8a8580', shoes: '#e2b23a', sole: '#3a3020', slim: 1.08, belly: 0.04,
+    hairStyle: 'beanie', hat: '#b8433a', beard: '#a39d95', boots: true, rod: true, scale: 1.03, head: 1.2, sleeve: 'long',
+    iris: '#4a6a80', brow: '#8a8580', blush: 0.15, old: true,
   },
   amca: {
-    top: '#e7e1d4', bottom: '#4a4a50', skin: '#dba989', hair: '#c9c5bd', shoes: '#6a4028', sole: '#2a1e18', slim: 0.98,
-    cap: 'flat', vest: '#6e5038', moustache: '#d8d4cc', cane: true, scale: 1, head: 1,
-    face: { iris: '#5a4a3a', brow: '#c9c5bd', lips: '#a8705f', lines: true },
+    top: '#e7e1d4', bottom: '#4a4a50', skin: '#e2b699', hair: '#d6d2ca', shoes: '#6a4028', sole: '#2a1e18', slim: 0.98, belly: 0.03, hunch: 0.05,
+    hairStyle: 'flatcap', hat: '#5d5a55', vest: '#6e5038', moustache: '#e2ded6', cane: true, scale: 0.98, head: 1.2, sleeve: 'long',
+    iris: '#5a4a3a', brow: '#d6d2ca', blush: 0.15, old: true,
   },
   cocuk: {
-    top: '#2f4e86', bottom: '#5a5d66', skin: '#efc3a3', hair: '#3b2a1f', shoes: '#2f8fe0', sole: '#f4f1ea', slim: 0.9,
-    backpack: '#c9443a', scale: 0.64, head: 1.2,
-    face: { iris: '#5a3b26', brow: '#3b2a1f', lips: '#c77b72', child: true, blush: 0.5 },
+    top: '#2f6fc0', bottom: '#5a5d66', skin: '#f2c6a6', hair: '#3b2a1f', shoes: '#ff7a3d', sole: '#f4f1ea', slim: 0.92,
+    hairStyle: 'kid', backpack: '#e0473a', scale: 0.64, head: 1.38, sleeve: 'short',
+    iris: '#5a3b26', brow: '#3b2a1f', blush: 0.7, child: true,
   },
 };
 
-// The head: an egg, fuller at the crown and narrower at the chin. Steps are even in height so the
-// face texture's v coordinate maps straight to height.
-const HEAD_PROFILE: [number, number][] = Array.from({ length: 13 }, (_, k) => {
-  const y = -0.118 + (k / 12) * 0.24;
-  const e = Math.max(0, 1 - ((y - 0.004) / 0.122) ** 2);
-  let r = 0.094 * Math.sqrt(e);
-  if (y < 0) r *= 1 - 0.28 * (-y / 0.118) ** 1.6;
-  return [k === 0 || k === 12 ? 0.001 : r, y];
-});
-const faceMats = new Map<string, THREE.Material>();
-function faceMaterial(type: FriendType) {
-  let m = faceMats.get(type);
-  if (!m) {
-    const L = LOOKS[type];
-    m = new THREE.MeshLambertMaterial({ map: faceTexture({ ...L.face, skin: L.skin }), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    faceMats.set(type, m);
+const PERSON_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+interface Feature { geo: THREE.BufferGeometry; color: string; x: number; y: number; z: number; sx: number; sy: number; sz: number; rx?: number; ry?: number; rz?: number; eye?: boolean }
+const sculpted = new Map<FriendType, { body: THREE.BufferGeometry; arm: THREE.BufferGeometry; head: THREE.BufferGeometry; feats: Feature[] }>();
+
+function bodyOf(L: Look) {
+  const S = new Sculpt();
+  const w = L.slim, b = L.belly ?? 0, hx = -(L.hunch ?? 0);
+  const leg = 0.082 * w;
+  for (const s of [1, -1]) {
+    const z = 0.085 * w * s;
+    if (L.skirt) S.limb([0, 0.7, z * 0.85], [0.005, 0.1, z * 0.85], 0.05, 0.04, L.skin, 0.02);
+    else {
+      S.limb([0, 0.88, z], [0.015, 0.47, z * 0.95], leg, leg * 0.8, L.bottom, 0.03);
+      S.limb([0.015, 0.47, z * 0.95], [0, 0.12, z * 0.92], leg * 0.78, leg * 0.66, L.bottom, 0.02);
+    }
+    const fz = L.skirt ? z * 0.85 : z * 0.92;
+    if (L.boots) S.limb([0, 0.1, fz], [0, 0.4, fz], 0.066, 0.07, L.shoes, 0.015, 0.01);
+    // round, chunky shoes with a pale sole
+    S.ellipsoid([0.04, 0.058, fz], [0.1, 0.058, 0.06], L.shoes, 0.03, 0.01);
+    S.ellipsoid([0.095, 0.048, fz], [0.06, 0.048, 0.058], L.shoes, 0.03, 0.01);
+    S.ellipsoid([0.045, 0.02, fz], [0.118, 0.024, 0.066], L.sole, 0.01, 0.014);
   }
-  return m;
+  // hips, belly, chest and round shoulders melt into one soft torso
+  S.ellipsoid([0, 0.93, 0], [0.12, 0.12, 0.165 * w], L.bottom, 0.05);
+  S.ellipsoid([hx * 0.5, 1.19, 0], [0.122 + b * 0.5, 0.235, 0.172 * w], L.top, 0.07);
+  S.ellipsoid([0.03 + b + hx * 0.3, 1.05, 0], [0.105 + b, 0.13, 0.15 * w], L.top, 0.07);
+  if (L.bust) for (const s of [1, -1]) S.ellipsoid([0.06 + hx, 1.27, 0.052 * s], [0.06, 0.062, 0.062], L.top, 0.05);
+  else S.ellipsoid([0.02 + hx, 1.29, 0], [0.112, 0.11, 0.158 * w], L.top, 0.06);
+  for (const s of [1, -1]) S.ellipsoid([hx, 1.385, 0.15 * w * s], [0.07, 0.066, 0.078], L.top, 0.07);
+  S.limb([hx, 1.4, 0], [hx + 0.008, 1.52, 0], 0.05, 0.044, L.skin, 0.025);
+  S.ellipsoid([hx + 0.02, 1.415, 0], [0.07, 0.03, 0.1], L.top, 0.03); // a soft collar
+  if (L.skirt) S.shell([0, 0.78, 0], [0.235, 0.52, 0.27 * w], { n: [0, 1, 0], h: 0.26 }, L.bottom, 0.05, 0.01);
+  if (L.vest) {
+    // a waistcoat painted over the shirt, open down the front
+    S.paint([hx * 0.5, 1.17, 0], [0.32, 0.215, 0.32], L.vest, 1);
+    S.paint([0.2 + b, 1.24, 0], [0.12, 0.2, 0.034], L.top, 1);
+  }
+  if (L.apron) S.box([0.13 + b, 0.83, 0], [0.012, 0.24, 0.14], 0.01, L.apron, 0.015, 0.02, 0, 0.12);
+  if (L.backpack) {
+    S.box([-0.17 + hx, 1.17, 0], [0.07, 0.15, 0.13], 0.05, L.backpack, 0.02, 0.02);
+    for (const s of [1, -1]) S.paint([0.12, 1.3, 0.08 * s], [0.04, 0.12, 0.018], L.backpack, 1);
+  }
+  if (L.scarf) S.ellipsoid([hx, 1.42, 0], [0.15, 0.085, 0.19 * w], L.scarf, 0.06, 0.01); // the scarf falls onto the shoulders
+  // a belt line between shirt and trousers
+  if (!L.skirt && !L.apron) S.paint([0.02, 0.985, 0], [0.16, 0.012, 0.2], '#3a2c24', 0.8);
+  return S.build(0.012);
+}
+
+function armOf(L: Look) {
+  const S = new Sculpt();
+  const a = L.slim < 0.9 ? 0.86 : L.child ? 1.1 : 1;
+  const fore = L.sleeve === 'short' ? L.skin : L.top;
+  if (L.sleeve === 'short') {
+    S.limb([0, 0, 0], [0, -0.27, 0], 0.056 * a, 0.046 * a, L.skin, 0.02);
+    S.limb([0, 0.01, 0], [0, -0.13, 0], 0.066 * a, 0.062 * a, L.top, 0.012, 0.006); // the T-shirt sleeve
+  } else S.limb([0, 0, 0], [0, -0.27, 0], 0.062 * a, 0.05 * a, L.top, 0.02);
+  S.limb([0, -0.27, 0], [0.055, -0.48, 0], 0.048 * a, 0.042 * a, fore, 0.02, L.sleeve === 'short' ? 0.004 : 0);
+  if (L.sleeve === 'long') S.limb([0.05, -0.46, 0], [0.058, -0.49, 0], 0.047 * a, 0.047 * a, L.top, 0.01, 0.006); // cuff
+  // a soft mitten hand with a thumb
+  S.ellipsoid([0.07, -0.55, 0], [0.04 * a, 0.052, 0.03 * a], L.skin, 0.03, 0.006);
+  S.ellipsoid([0.078, -0.595, 0], [0.036 * a, 0.036, 0.028 * a], L.skin, 0.03, 0.006);
+  S.limb([0.095, -0.525, 0], [0.118, -0.565, 0], 0.016 * a, 0.013 * a, L.skin, 0.015, 0.006);
+  return S.build(0.011);
+}
+
+function headOf(L: Look) {
+  const S = new Sculpt();
+  const k = L.child ? 1.08 : 1; // round, chubby cheeks for children
+  S.ellipsoid([-0.008, 0.022, 0], [0.098, 0.104, 0.09], L.skin, 0);
+  S.ellipsoid([0.018, -0.035, 0], [0.078, 0.072 * (L.child ? 0.9 : 1), 0.074 * k], L.skin, 0.05);
+  for (const s of [1, -1]) S.ellipsoid([0.05, -0.03, 0.043 * s], [0.038 * k, 0.033 * k, 0.033 * k], L.skin, 0.03);
+  S.ellipsoid([0.058, -0.083, 0], [0.03, 0.026, 0.036], L.skin, 0.03);
+  const nose = L.old && !L.lips ? 1.25 : L.child ? 0.8 : 1;
+  S.ellipsoid([0.094, -0.014, 0], [0.02 * nose, 0.022 * nose, 0.019 * nose], L.skin, 0.016);
+  for (const s of [1, -1]) S.ellipsoid([-0.008, -0.005, 0.088 * s], [0.016, 0.028, 0.015], L.skin, 0.012);
+  for (const s of [1, -1]) S.paint([0.07, -0.038, 0.052 * s], [0.026, 0.018, 0.022], '#ea7f86', 0.45 * L.blush);
+
+  const capCut = { n: [-0.55, 0.83, 0] as [number, number, number], h: 0.008 };
+  switch (L.hairStyle) {
+    case 'short':
+      S.shell([-0.012, 0.03, 0], [0.105, 0.112, 0.098], capCut, L.hair, 0.012, 0.004);
+      break;
+    case 'kid':
+      S.shell([-0.012, 0.032, 0], [0.106, 0.114, 0.099], capCut, L.hair, 0.012, 0.004);
+      for (const [x, y, z] of [[0.06, 0.1, 0.02], [0.045, 0.115, -0.03], [0.02, 0.13, 0.0], [-0.03, 0.125, 0.04]]) S.ellipsoid([x, y, z], [0.035, 0.025, 0.03], L.hair, 0.02, 0.004);
+      break;
+    case 'long':
+      S.shell([-0.012, 0.03, 0], [0.106, 0.114, 0.099], capCut, L.hair, 0.012, 0.004);
+      S.ellipsoid([-0.055, -0.07, 0], [0.07, 0.165, 0.1], L.hair, 0.04, 0.004);
+      for (const s of [1, -1]) S.ellipsoid([0.01, -0.04, 0.084 * s], [0.04, 0.1, 0.022], L.hair, 0.03, 0.004);
+      S.ellipsoid([0.06, 0.085, 0.03], [0.035, 0.022, 0.06], L.hair, 0.03, 0.004); // a side-swept fringe
+      break;
+    case 'scarf':
+      S.shell([-0.006, 0.0, 0], [0.114, 0.128, 0.105], { c: [0.1, -0.012, 0], r: [0.08, 0.09, 0.066] }, L.scarf!, 0.02, 0.004);
+      S.ellipsoid([0.035, -0.112, 0], [0.05, 0.035, 0.065], L.scarf!, 0.03, 0.004); // tied under the chin
+      S.paint([0.06, 0.07, 0], [0.06, 0.012, 0.11], '#ffffff', 0.25); // a light printed band
+      break;
+    case 'beanie':
+      S.shell([-0.012, 0.025, 0], [0.104, 0.11, 0.097], { n: [-0.3, 0.95, 0], h: -0.02 }, L.hair, 0.012, 0.002);
+      S.shell([-0.006, 0.04, 0], [0.11, 0.105, 0.102], { n: [-0.25, 0.97, 0], h: 0.01 }, L.hat!, 0.01, 0.006);
+      S.shell([-0.006, 0.04, 0], [0.114, 0.09, 0.106], { n: [-0.25, 0.97, 0], h: 0.008 }, L.hat!, 0.006, 0.008); // the rolled rim
+      break;
+    case 'flatcap':
+      S.shell([-0.012, 0.025, 0], [0.104, 0.108, 0.097], { n: [-0.6, 0.8, 0], h: -0.02 }, L.hair, 0.01, 0.002);
+      S.shell([-0.005, 0.045, 0], [0.112, 0.075, 0.104], { n: [0, 1, 0], h: 0.04 }, L.hat!, 0.012, 0.008);
+      S.box([0.1, 0.048, 0], [0.04, 0.008, 0.075], 0.007, L.hat!, 0.012, 0.008, 0, -0.18);
+      break;
+  }
+  if (L.beard) {
+    S.ellipsoid([0.05, -0.068, 0], [0.062, 0.058, 0.08], L.beard, 0.02, 0.005);
+    for (const s of [1, -1]) S.ellipsoid([0.0, -0.03, 0.075 * s], [0.03, 0.05, 0.02], L.beard, 0.02, 0.005);
+  }
+  if (L.moustache) for (const s of [1, -1]) S.ellipsoid([0.093, -0.043, 0.017 * s], [0.016, 0.012, 0.025], L.moustache, 0.012, 0.006);
+  const head = S.build(0.0055);
+
+  // the face: big glossy eyes, brows and a smile, placed on the sculpted surface
+  const f: Feature[] = [];
+  const e = L.child ? 1.18 : 1;
+  const ey = 0.012, ez = 0.035;
+  for (const s of [1, -1]) {
+    const z = ez * s;
+    const x = S.front(ey, z) - 0.007;
+    f.push({ geo: SPHERE, color: '#fbfaf6', x, y: ey, z, sx: 0.014 * e, sy: 0.02 * e, sz: 0.016 * e, eye: true });
+    f.push({ geo: SPHERE, color: L.iris, x: x + 0.0115 * e, y: ey - 0.001, z, sx: 0.004, sy: 0.0125 * e, sz: 0.011 * e, eye: true });
+    f.push({ geo: SPHERE, color: '#16110e', x: x + 0.0142 * e, y: ey - 0.001, z, sx: 0.003, sy: 0.0068 * e, sz: 0.006 * e, eye: true });
+    f.push({ geo: SPHERE, color: '#ffffff', x: x + 0.0165 * e, y: ey + 0.005 * e, z: z - 0.004 * e, sx: 0.0022, sy: 0.003, sz: 0.003, eye: true });
+    if (L.old) f.push({ geo: SPHERE, color: L.skin, x: x + 0.002, y: ey + 0.013 * e, z, sx: 0.0148 * e, sy: 0.009, sz: 0.0172 * e, eye: true }); // a kind, heavy lid
+    if (L.lashes) {
+      f.push({ geo: SPHERE, color: '#241a16', x: x + 0.008, y: ey + 0.018 * e, z, sx: 0.006, sy: 0.0035, sz: 0.018 * e, rx: 0.15 * s, eye: true });
+      f.push({ geo: SPHERE, color: '#241a16', x: x + 0.006, y: ey + 0.017 * e, z: z + 0.016 * s, sx: 0.004, sy: 0.0028, sz: 0.008, rx: -0.6 * s, eye: true });
+    }
+    const bx = S.front(ey + 0.037, z) - 0.002;
+    const thick = L.old && !L.lips ? 1.5 : 1;
+    f.push({ geo: CAPSULE, color: L.brow, x: bx, y: ey + 0.037, z, sx: 0.0045 * thick, sy: 0.011, sz: 0.0045 * thick, rx: Math.PI / 2 + 0.18 * s });
+  }
+  const my = -0.058;
+  const mx = S.front(my, 0) - 0.0015;
+  f.push({ geo: SMILE, color: L.lips && !L.moustache ? L.lips : '#7a3a34', x: mx, y: my + 0.016, z: 0, sx: 1, sy: 1, sz: L.child ? 0.9 : 1 });
+  if (L.lips) f.push({ geo: SMILE_FULL, color: L.lips, x: mx - 0.001, y: my + 0.016, z: 0, sx: 1, sy: 1, sz: 1 });
+  if (L.earrings) for (const s of [1, -1]) f.push({ geo: SPHERE, color: '#e3bd4f', x: -0.004, y: -0.035, z: 0.09 * s, sx: 0.008, sy: 0.008, sz: 0.008 });
+  return { head, feats: f };
+}
+
+const CAPSULE = new THREE.CapsuleGeometry(1, 1, 4, 10);
+// a smile: the lower part of a ring, in the face's plane (y up, z across)
+function smile(r: number, tube: number, arc: number) {
+  return new THREE.TorusGeometry(r, tube, 6, 18, arc).rotateZ(-Math.PI / 2 - arc / 2).rotateY(Math.PI / 2);
+}
+const SMILE = smile(0.016, 0.0034, Math.PI * 0.7);
+const SMILE_FULL = smile(0.0165, 0.0052, Math.PI * 0.55);
+
+function sculptedOf(type: FriendType) {
+  let s = sculpted.get(type);
+  if (!s) {
+    const L = LOOKS[type];
+    const { head, feats } = headOf(L);
+    s = { body: bodyOf(L), arm: armOf(L), head, feats };
+    sculpted.set(type, s);
+  }
+  return s;
+}
+
+/** Make the people's meshes ahead of time (they take a moment to sculpt). */
+export function preparePeople(types: Iterable<FriendType>) {
+  for (const t of types) sculptedOf(t);
 }
 
 export interface Person {
@@ -251,135 +383,99 @@ export interface Person {
   body: THREE.Group; // breathes
   head: THREE.Group; // looks around
   arms: THREE.Group[];
+  eyes: THREE.Group; // blinks
 }
 
-// A person about 1.7 m tall, facing +x.
+function clay(geo: THREE.BufferGeometry, parent: THREE.Object3D) {
+  const m = new THREE.Mesh(geo, PERSON_MAT);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// A person about 1.75 m tall, facing +x.
 export function makePerson(type: FriendType): Person {
   const L = LOOKS[type];
+  const S = sculptedOf(type);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
+  clay(S.body, body);
+  const hx = -(L.hunch ?? 0);
 
-  // legs and shoes
-  for (const z of [0.085, -0.085]) {
-    if (!L.skirt) {
-      part(cap(0.08 * L.slim, 0.34), L.bottom, 0, 0.66, z * L.slim, 1, 1, 1, body); // thigh
-      part(cap(0.064 * L.slim, 0.36), L.bottom, 0.005, 0.3, z * L.slim, 1, 1, 1, body); // shin
-    } else part(cap(0.042, 0.3), L.skin, 0, 0.25, z * 0.8, 1, 1, 1, body);
-    // round, chunky shoes
-    part(cap(0.058, 0.12), L.shoes, 0.045, 0.065, z * (L.skirt ? 0.8 : L.slim), 1, 1, 1.1, body, 0, 0, Math.PI / 2);
-    part(SPHERE, L.sole, 0.05, 0.02, z * (L.skirt ? 0.8 : L.slim), 0.13, 0.022, 0.065, body);
-  }
-  // hips and torso: narrow waist, fuller chest, sloping shoulders
-  const sl = L.slim;
-  part(lathe('hips', [[0.001, 0.8], [0.1, 0.81], [0.15, 0.85], [0.165, 0.95], [0.14, 1.04]], 28), L.bottom, 0, 0, 0, 0.75 * sl, 1, sl, body);
-  if (L.skirt) part(lathe('skirt', [[0.15, 1.02], [0.18, 0.85], [0.24, 0.5], [0.27, 0.2], [0.26, 0.16], [0.001, 0.15]], 28), L.bottom, 0, 0, 0, 0.92 * sl, 1, sl, body);
-  if (sl < 0.9) part(lathe('torsoF', [[0.15, 1.0], [0.12, 1.1], [0.16, 1.24], [0.165, 1.32], [0.15, 1.41], [0.11, 1.455], [0.05, 1.475], [0.001, 1.48]], 28), L.top, 0, 0, 0, 0.78 * sl, 1, sl, body);
-  else part(lathe('torso', [[0.14, 1.0], [0.135, 1.08], [0.165, 1.22], [0.175, 1.33], [0.15, 1.42], [0.11, 1.46], [0.05, 1.475], [0.001, 1.48]], 28), L.top, 0, 0, 0, 0.72 * sl, 1, sl, body);
-  if (L.vest) part(lathe('vest', [[0.15, 1.02], [0.145, 1.1], [0.172, 1.22], [0.18, 1.32], [0.12, 1.41]], 28), L.vest, 0, 0, 0, 0.74, 1, 1.02, body);
-  if (L.apron) part(BOX, L.apron, 0.11, 0.86, 0, 0.02, 0.36, 0.24, body);
-  if (L.backpack) part(BOX, L.backpack, -0.17, 1.2, 0, 0.13, 0.3, 0.26, body);
-
-  // arms: shoulder and elbow joints so they hang and bend naturally
+  // arms hang from the shoulders and can swing
   const arms: THREE.Group[] = [];
   for (const sgn of [1, -1]) {
     const sh = new THREE.Group();
-    sh.position.set(0, 1.37, 0.175 * sgn * L.slim);
-    sh.rotation.x = -0.1 * sgn;
+    sh.position.set(hx, 1.39, 0.178 * sgn * L.slim);
+    sh.rotation.x = -0.12 * sgn;
     body.add(sh);
-    const ar = L.slim < 0.9 ? 0.82 : 1;
-    part(cap(0.055 * ar, 0.26), L.top, 0, -0.15, 0, 1, 1, 1, sh); // upper arm, rounded into the shoulder
-    const el = new THREE.Group();
-    el.position.y = -0.3;
-    el.rotation.z = 0.25;
-    sh.add(el);
-    part(cap(0.047 * ar, 0.22), L.slim < 0.8 ? L.skin : L.top, 0, -0.13, 0, 1, 1, 1, el);
-    part(SPHERE, L.skin, 0.005, -0.3, 0, 0.05 * ar, 0.062, 0.04 * ar, el); // a soft mitten hand
-    part(SPHERE, L.skin, 0.035, -0.285, 0, 0.018, 0.03, 0.018, el, 0, 0, -0.5); // thumb
-    if (sgn > 0 && L.tote) {
-      part(BOX, L.tote, -0.03, -0.38, 0.065, 0.24, 0.26, 0.04, sh);
-      part(BOX, L.tote, -0.03, -0.12, 0.055, 0.02, 0.28, 0.012, sh); // strap over the shoulder
-    }
+    clay(S.arm, sh);
     arms.push(sh);
-    if (sgn < 0 && L.bag) part(BOX, L.bag, 0.02, -0.42, 0.03, 0.22, 0.17, 0.08, el);
-    if (sgn > 0 && L.cane) part(CYL, '#4a3424', 0.03, -0.62, 0, 0.012, 0.72, 0.012, el);
+    if (sgn > 0 && L.tote) {
+      part(BOX, L.tote, -0.03, -0.4, 0.075, 0.24, 0.26, 0.04, sh);
+      part(BOX, L.tote, -0.03, -0.14, 0.06, 0.02, 0.3, 0.012, sh); // strap over the shoulder
+    }
+    if (sgn < 0 && L.bag) {
+      part(SPHERE, L.bag, 0.07, -0.67, -0.03, 0.11, 0.08, 0.045, sh);
+      part(TORUS, L.bag, 0.07, -0.6, -0.03, 0.05, 0.05, 0.05, sh);
+    }
+    if (sgn > 0 && L.cane) {
+      part(CYL, '#4a3424', 0.075, -0.98, 0, 0.012, 0.82, 0.012, sh);
+      part(TORUS, '#4a3424', 0.045, -0.565, 0, 0.035, 0.035, 0.04, sh, 0, 0, 0);
+    }
     if (sgn < 0 && L.rod) {
       // a fish bucket
-      part(new THREE.CylinderGeometry(1, 0.85, 1, 14, 1, true), '#9aa3ab', 0, -0.47, 0, 0.13, 0.22, 0.13, el);
-      part(CYL, '#6f777e', 0, -0.57, 0, 0.11, 0.01, 0.11, el);
-      part(TORUS, '#6f777e', 0, -0.33, 0, 0.12, 0.12, 0.05, el, 0, Math.PI / 2, 0);
-      part(SPHERE, '#b9cfd9', 0, -0.37, 0.03, 0.08, 0.025, 0.035, el, 0.4, 0, 0);
+      part(new THREE.CylinderGeometry(1, 0.85, 1, 14, 1, true), '#9aa3ab', 0.07, -0.75, 0, 0.13, 0.22, 0.13, sh);
+      part(CYL, '#6f777e', 0.07, -0.85, 0, 0.11, 0.01, 0.11, sh);
+      part(TORUS, '#6f777e', 0.07, -0.6, 0, 0.12, 0.12, 0.05, sh, 0, Math.PI / 2, 0);
+      part(SPHERE, '#b9cfd9', 0.07, -0.65, 0.03, 0.08, 0.025, 0.035, sh, 0.4, 0, 0);
     }
   }
 
-  // neck and head
-  part(cap(0.045, 0.08), L.skin, 0, 1.52, 0, 1, 1, 1, body);
+  // the head turns on the neck
   const head = new THREE.Group();
-  head.position.y = 1.65;
+  head.position.set(hx + 0.008, 1.5, 0);
+  head.scale.setScalar(L.head);
   body.add(head);
-  head.scale.setScalar(L.head * 1.25); // a slightly big head, as in an animated film
-  const prof = (k: number) => HEAD_PROFILE.map(([r, y]) => [r * k, y] as [number, number]);
-  part(lathe('head', prof(1), 28), L.skin, 0, 0, 0, 1, 1, 0.9, head);
-  // the painted face sits on the front of the egg
-  const face = new THREE.Mesh(
-    new THREE.LatheGeometry(prof(1.004).map(([r, y]) => new THREE.Vector2(r, y)), 20, Math.PI / 2 - 0.45 * Math.PI, 0.9 * Math.PI),
-    faceMaterial(type),
-  );
-  face.scale.set(1, 1, 0.9);
+  const face = new THREE.Group();
+  face.position.y = 0.108;
   head.add(face);
-  part(SPHERE, L.skin, 0.088, -0.02, 0, 0.017, 0.02, 0.016, head); // a round button nose
-  for (const z of [1, -1]) {
-    part(SPHERE, L.skin, -0.005, 0.0, z * 0.083, 0.017, 0.027, 0.012, head); // ears
-    if (L.earrings) part(SPHERE, '#e3bd4f', -0.002, -0.03, z * 0.086, 0.008, 0.008, 0.008, head);
+  clay(S.head, face);
+  const eyes = new THREE.Group();
+  face.add(eyes);
+  for (const f of S.feats) {
+    const m = part(f.geo, f.color, f.x, f.y, f.z, f.sx, f.sy, f.sz, f.eye ? eyes : face, f.rx ?? 0, f.ry ?? 0, f.rz ?? 0);
+    m.castShadow = false;
   }
-  if (L.moustache) part(BOX, L.moustache, 0.087, -0.042, 0, 0.012, 0.014, 0.055, head);
-  if (L.beard) part(SPHERE, L.beard, 0.04, -0.075, 0, 0.058, 0.055, 0.072, head);
-
-  if (L.scarf) {
-    // a headscarf framing the face and falling onto the shoulders
-    const scarf = new THREE.SphereGeometry(1, 18, 12, Math.PI + 0.75, Math.PI * 2 - 1.5, 0, Math.PI * 0.8);
-    part(scarf, L.scarf, -0.008, 0.012, 0, 0.11, 0.13, 0.104, head, 0, 0, 0);
-    part(HALF, L.scarf, -0.004, 0.035, 0, 0.108, 0.1, 0.103, head); // over the forehead
-    part(SPHERE, L.scarf, 0.01, -0.105, 0, 0.075, 0.05, 0.085, head); // folds under the chin
-    part(lathe('drape', [[0.055, 1.56], [0.09, 1.5], [0.15, 1.43], [0.16, 1.39], [0.001, 1.39]]), L.scarf, 0, 0, 0, 0.7 * L.slim, 1, 0.95 * L.slim, body);
-  } else {
-    // hair: a cap over the top and back of the head
-    part(new THREE.SphereGeometry(1, 16, 10, Math.PI * 0.2, Math.PI * 1.6, 0, Math.PI * 0.55), L.hair, -0.008, 0.014, 0, 0.1, 0.122, 0.091, head, 0, Math.PI, 0);
-    part(HALF, L.hair, -0.01, 0.035, 0, 0.1, 0.092, 0.092, head, 0, 0, 0.14); // top, with a hairline above the forehead
-    if (L.longHair) {
-      part(SPHERE, L.hair, -0.045, -0.09, 0, 0.065, 0.19, 0.098, head); // falling down the back
-      for (const z of [1, -1]) part(SPHERE, L.hair, 0.035, -0.05, z * 0.082, 0.03, 0.12, 0.022, head, 0, 0, 0.12); // strands framing the face
-    }
-  }
-  if (L.cap === 'flat') {
-    part(HALF, '#5d5a55', -0.005, 0.06, 0, 0.105, 0.05, 0.1, head);
-    part(CYL, '#5d5a55', 0.08, 0.065, 0, 0.06, 0.012, 0.085, head, 0, 0, -0.15);
-  }
-  if (L.cap === 'beanie') part(HALF, '#3a3f47', 0, 0.035, 0, 0.104, 0.1, 0.097, head);
+  eyes.position.y = 0.012;
+  for (const c of eyes.children) c.position.y -= 0.012; // blink around the eyes' middle
   if (L.tray) {
-    part(CYL, '#8a6a48', 0, 0.2, 0, 0.32, 0.025, 0.32, head);
+    part(CYL, '#8a6a48', 0, 0.235, 0, 0.32, 0.025, 0.32, face);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      part(TORUS, '#c98a3e', Math.cos(a) * 0.19, 0.235, Math.sin(a) * 0.19, 0.075, 0.075, 0.075, head, Math.PI / 2, 0, 0);
+      part(TORUS, '#c98a3e', Math.cos(a) * 0.19, 0.27, Math.sin(a) * 0.19, 0.075, 0.075, 0.075, face, Math.PI / 2, 0, 0);
     }
   }
 
   const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), lambert('#ff7aa2', '#7a1d3a'));
-  marker.position.y = 2.15;
+  marker.position.y = 2.2;
   root.add(marker);
   shadow(root, 0.75, 0.75);
-  root.scale.setScalar(L.scale * 1.05);
-  return { root, marker, body, head, arms };
+  root.scale.setScalar(L.scale);
+  return { root, marker, body, head, arms, eyes };
 }
 
-// Standing still: breathing, a little weight shift and small hand movements.
+// Standing still: breathing, a little weight shift, small hand movements and blinking.
 export function idle(p: Person, t: number, talking: boolean) {
   p.body.scale.y = 1 + Math.sin(t * 1.8) * 0.006;
-  p.body.rotation.x = Math.sin(t * 0.6) * 0.015;
-  p.head.rotation.z = Math.sin(t * 0.9) * 0.05 + (talking ? Math.sin(t * 5) * 0.04 : 0);
-  p.head.rotation.y = Math.sin(t * 0.37) * 0.12;
-  p.arms[0].rotation.z = talking ? 0.5 + Math.sin(t * 3) * 0.25 : Math.sin(t * 1.1) * 0.04;
-  p.arms[1].rotation.z = Math.sin(t * 1.3 + 1) * 0.04;
+  p.body.rotation.x = Math.sin(t * 0.6) * 0.02;
+  p.head.rotation.z = Math.sin(t * 0.9) * 0.05 + (talking ? Math.sin(t * 5) * 0.05 : 0);
+  p.head.rotation.y = Math.sin(t * 0.37) * 0.14;
+  p.arms[0].rotation.z = talking ? 0.55 + Math.sin(t * 3) * 0.3 : Math.sin(t * 1.1) * 0.05;
+  p.arms[1].rotation.z = talking ? 0.15 + Math.sin(t * 2.3 + 1) * 0.1 : Math.sin(t * 1.3 + 1) * 0.05;
+  const blink = (t * 0.73) % 3.6;
+  p.eyes.scale.y = blink < 0.13 ? 0.12 : 1;
 }
 
 export function makeFish() {
