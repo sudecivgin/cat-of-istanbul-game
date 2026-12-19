@@ -10,11 +10,11 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 
 | Kız Kulesi | Boğaz yukarıdan | Balat yukarıdan | Haliç |
 |---|---|---|---|
-| <img src="docs/screenshots/3d-15-kiz-kulesi.png" width="190" alt="Adacığıyla Kız Kulesi"> | <img src="docs/screenshots/3d-16-bogaz-yukaridan.png" width="190" alt="Kıyı şeridi, Kız Kulesi ve köprü"> | <img src="docs/screenshots/3d-13-balat-yukaridan.png" width="190" alt="Balat'a yukarıdan bakış"> | <img src="docs/screenshots/3d-2-halic.png" width="190" alt="Haliç"> |
+| <img src="docs/screenshots/3d-15-kiz-kulesi.png" width="190" alt="Adacığıyla Kız Kulesi"> | <img src="docs/screenshots/3d-16-bogaz-yukaridan.png" width="190" alt="Kıyı şeridi, Kız Kulesi ve köprü"> | <img src="docs/screenshots/3d-13-balat-yukaridan.png" width="190" alt="Balat'a yukarıdan bakış"> | <img src="docs/screenshots/3d-2-halic.png" width="190" alt="Çatıdan Haliç manzarası"> |
 
 | Fethiye Camii | Hikâye | Kartpostal | Duvarın üstünde |
 |---|---|---|---|
-| <img src="docs/screenshots/3d-3-fethiye.png" width="190" alt="Fethiye Camii"> | <img src="docs/screenshots/3d-4-hikaye.png" width="190" alt="Melek Teyze ile konuşma"> | <img src="docs/screenshots/3d-5-kartpostal.png" width="190" alt="Balat kartpostalı"> | <img src="docs/screenshots/3d-6-duvar.png" width="190" alt="Duvara çıkmış kedi"> |
+| <img src="docs/screenshots/3d-3-fethiye.png" width="190" alt="Çatıdan Fethiye Camii"> | <img src="docs/screenshots/3d-4-hikaye.png" width="190" alt="Melek Teyze ile konuşma"> | <img src="docs/screenshots/3d-5-kartpostal.png" width="190" alt="Balat kartpostalı"> | <img src="docs/screenshots/3d-6-duvar.png" width="190" alt="Duvara çıkmış kedi"> |
 
 | Sarmaşığa tırmanma | Çatıda | Çatıdan çatıya | Harita |
 |---|---|---|---|
