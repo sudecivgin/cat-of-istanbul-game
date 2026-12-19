@@ -58,6 +58,7 @@ Kamera sadece sen çevirince döner; telefon tarayıcısında sayfa kaymaz, yak�
 ### Çatı parkuru
 
 ```mermaid
+%%{init: {'themeVariables': {'fontSize': '10px'}, 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 3, 'diagramPadding': 4, 'wrappingWidth': 120}}}%%
 flowchart LR
   A["Sokak"] -->|"boruya ya da sarmaşığa yürü"| B["Tırmanma"]
   B -->|"tepeye var"| C["Çatı"]
@@ -89,6 +90,7 @@ Puan, süre ve hasarsız bitirme ile 1–3 yıldız; tecrübe puanıyla rütbe a
 Melek Teyze'nin yavrusu Fındık kaybolmuştur:
 
 ```mermaid
+%%{init: {'themeVariables': {'fontSize': '10px'}, 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 3, 'diagramPadding': 4, 'wrappingWidth': 120}}}%%
 flowchart TB
   subgraph y1 ["1. Yarı: ipuçları"]
     direction LR
@@ -138,6 +140,7 @@ Tarayıcıdaki tuşlar yukarıdaki kontroller tablosunda; Esc oyunu durdurur.
 ## Nasıl çalışır
 
 ```mermaid
+%%{init: {'themeVariables': {'fontSize': '10px'}, 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 3, 'diagramPadding': 4, 'wrappingWidth': 120}}}%%
 flowchart LR
   O["OpenStreetMap (.osm)"] --> P["tools/osm2game.py"]
   T["Terrain Tiles"] --> E["tools/elevation.py<br/>tools/region.py"]
