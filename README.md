@@ -4,29 +4,25 @@ A mobile game where you explore real Istanbul neighborhoods as a street cat, bui
 
 Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap verisiyle hazırlanmış bir mobil oyun. React Native (Expo) ile iOS ve Android için yazıldı. Oyun 3D: three.js ile expo-gl üzerinde çiziliyor; menüler Skia ile.
 
-| Kadıköy'de cadde | Üsküdar'dan Boğaz | Boğaz Köprüsü |
-|---|---|---|
-| ![Asfalt cadde, yaya geçidi ve trafik ışığı](docs/screenshots/3d-10-cadde.png) | ![Boğaz, köprü ve iz bırakan gemi](docs/screenshots/3d-11-bogaz.png) | ![Boğaz Köprüsü ve vapurlar](docs/screenshots/3d-12-kopru.png) |
+| Kadıköy'de cadde | Üsküdar'dan Boğaz | Boğaz Köprüsü | Galata Kulesi |
+|---|---|---|---|
+| <img src="docs/screenshots/3d-10-cadde.png" width="190" alt="Asfalt cadde, yaya geçidi ve trafik ışığı"> | <img src="docs/screenshots/3d-11-bogaz.png" width="190" alt="Boğaz, köprü ve iz bırakan gemi"> | <img src="docs/screenshots/3d-12-kopru.png" width="190" alt="Boğaz Köprüsü ve vapurlar"> | <img src="docs/screenshots/3d-14-galata.png" width="190" alt="Taş dokulu Galata Kulesi, korkuluk ve kurşun külah"> |
 
-| Galata Kulesi | Kız Kulesi | Boğaz yukarıdan |
-|---|---|---|
-| ![Taş dokulu Galata Kulesi, korkuluk ve kurşun külah](docs/screenshots/3d-14-galata.png) | ![Adacığıyla Kız Kulesi](docs/screenshots/3d-15-kiz-kulesi.png) | ![Kıyı şeridi, Kız Kulesi ve köprü](docs/screenshots/3d-16-bogaz-yukaridan.png) |
+| Kız Kulesi | Boğaz yukarıdan | Balat yukarıdan | Haliç |
+|---|---|---|---|
+| <img src="docs/screenshots/3d-15-kiz-kulesi.png" width="190" alt="Adacığıyla Kız Kulesi"> | <img src="docs/screenshots/3d-16-bogaz-yukaridan.png" width="190" alt="Kıyı şeridi, Kız Kulesi ve köprü"> | <img src="docs/screenshots/3d-13-balat-yukaridan.png" width="190" alt="Balat'a yukarıdan bakış"> | <img src="docs/screenshots/3d-2-halic.png" width="190" alt="Haliç"> |
 
-| Balat yukarıdan | Haliç | Fethiye Camii |
-|---|---|---|
-| ![Balat'a yukarıdan bakış](docs/screenshots/3d-13-balat-yukaridan.png) | ![Haliç](docs/screenshots/3d-2-halic.png) | ![Fethiye Camii](docs/screenshots/3d-3-fethiye.png) |
+| Fethiye Camii | Hikâye | Kartpostal | Duvarın üstünde |
+|---|---|---|---|
+| <img src="docs/screenshots/3d-3-fethiye.png" width="190" alt="Fethiye Camii"> | <img src="docs/screenshots/3d-4-hikaye.png" width="190" alt="Melek Teyze ile konuşma"> | <img src="docs/screenshots/3d-5-kartpostal.png" width="190" alt="Balat kartpostalı"> | <img src="docs/screenshots/3d-6-duvar.png" width="190" alt="Duvara çıkmış kedi"> |
 
-| Hikâye | Kartpostal | Duvarın üstünde |
-|---|---|---|
-| ![Melek Teyze ile konuşma](docs/screenshots/3d-4-hikaye.png) | ![Balat kartpostalı](docs/screenshots/3d-5-kartpostal.png) | ![Duvara çıkmış kedi](docs/screenshots/3d-6-duvar.png) |
+| Sarmaşığa tırmanma | Çatıda | Çatıdan çatıya | Harita |
+|---|---|---|---|
+| <img src="docs/screenshots/3d-17-sarmasik.png" width="190" alt="Duvardaki sarmaşığa tırmanan kedi"> | <img src="docs/screenshots/3d-18-cati.png" width="190" alt="Kiremit çatıda kedi ve çatıdaki balık"> | <img src="docs/screenshots/3d-19-zipla.png" width="190" alt="Çatıdan çatıya zıplayan kedi"> | <img src="docs/screenshots/3d-7-harita.png" width="190" alt="Yukarıdan Balat haritası"> |
 
-| Sarmaşığa tırmanma | Çatıda | Çatıdan çatıya |
-|---|---|---|
-| ![Duvardaki sarmaşığa tırmanan kedi](docs/screenshots/3d-17-sarmasik.png) | ![Kiremit çatıda kedi ve çatıdaki balık](docs/screenshots/3d-18-cati.png) | ![Çatıdan çatıya zıplayan kedi](docs/screenshots/3d-19-zipla.png) |
-
-| Harita | Mahalleli | Arabalar |
-|---|---|---|
-| ![Yukarıdan Balat haritası](docs/screenshots/3d-7-harita.png) | ![Mahalleliler](docs/screenshots/3d-8-mahalleli.png) | ![Çizgi film tarzı arabalar](docs/screenshots/3d-9-arabalar.png) |
+| Mahalleli | Arabalar |
+|---|---|
+| <img src="docs/screenshots/3d-8-mahalleli.png" width="190" alt="Mahalleliler"> | <img src="docs/screenshots/3d-9-arabalar.png" width="190" alt="Çizgi film tarzı arabalar"> |
 
 ## Oyun
 
