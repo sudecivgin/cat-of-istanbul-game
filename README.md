@@ -30,34 +30,80 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 
 ## Oyun
 
-- Her semt, OpenStreetMap'ten alınmış gerçek sokaklar ve binalarla 3D olarak kurulur: kiremit çatılı, cumbalı, renkli sıvalı evler; kubbeli ve minareli camiler; Haliç, vapurlar, martılar ve gün batımı.
-- Sokaklar haritadaki gibidir: gri asfalt yollar (ana caddelerde kesik şerit çizgisi), iki yanda bordürle yükseltilmiş kaldırımlar, taş döşeli yaya yolları ve meydanlar, merdivenli sokaklarda arnavut kaldırımı.
-- Sokak hayatı: lambalar, çöp konteynerleri, kaldırım kenarına park etmiş arabalar, duvarlarda grafitiler; ana cadde kavşaklarında yaya geçitleri ve sırayla yanan trafik ışıkları. Arabalar kırmızıda ve öndeki arabanın arkasında durur.
-- Zemin gerçek yükseklik verisiyle inip çıkar: Balat'ın, Cihangir'in yokuşları gerçek eğimindedir.
-- Semtin dışında şehir ufka kadar sürer: semtin çevresindeki 26 km'lik alan gerçek araziyle kurulur. Boğaz, Haliç, Marmara ve karşı kıyılar gerçek yerlerindedir; uzakta Süleymaniye, Sultanahmet, Ayasofya, Çamlıca camileri, Galata ve Kız Kulesi, iki Boğaz köprüsü ve vapurlar görünür.
-- Boğaz canlıdır: turkuaz su dalgalanıp akar; konteyner gemileri, vapurlar, yatlar ve motorbotlar arkalarında köpük izi bırakarak gidip gelir. Kıyılarda kum şeridi, sokaklarda ve parklarda binlerce ağaç (erguvanlar dahil) var; güneş binalara, ağaçlara ve kediye gölge düşürür.
-- Simge yapılar gerçek renk ve dokusuyla modellenmiştir: taş örgülü, kemerli pencereli, korkuluklu ve kurşun külahlı Galata Kulesi; adacığı, kayaları, kubbesi ve bayrağıyla Kız Kulesi.
-- İnsanlar ve arabalar animasyon filmi tarzındadır: gerçek oranlı, yumuşak hatlarla yontulmuş mahalleliler (kıyafet, saç, şapka, başörtüsü, yüz ayrıntıları ve göz kırpma); yuvarlak, renkli arabalar.
-- Sokak cepheleri yaşar: demir balkonlar, çiçek saksıları, klimalar, çizgili dükkân tenteleri, kapı önü saksıları, sokaklar arası çamaşır ipleri ve sarkan elektrik kabloları.
-- Kamera kedinin arkasından takip eder ve sadece sen çevirince döner: ekranın solunda sürükleyerek yürünür, sağında sürükleyerek etrafa bakılır. **KOŞ** bir anahtardır: bir dokunuşla koşmaya başlarsın, bir daha dokununca yürürsün. Telefon tarayıcısında oynarken sayfa kaymaz, yakınlaşmaz.
-- Sesler: miyav, balık, zıplama, köpek havlaması, araba kornası, dostluk, keşif ve kartpostal sesleri; arkada dalga ve martı sesi ile hicaz makamında ud ve def ezgisi. Üstteki ♪ düğmesi sesi açıp kapatır. Seslerin hepsi kodla üretilir.
-- Kedi gibi davranırsın: **ZIPLA** ile sokak kenarındaki kasaların, alçak duvarların, bankların, çöp konteynerlerinin ve park etmiş arabaların (kaput, tavan, bagaj) üstüne çıkarsın. Yüksekteyken köpekler yetişemez, arabalar çarpamaz; kasa yığınlarının tepesinde bonus balık bekler. Durunca kedi oturur, patisini yalar, sonra yatar. **miyav** mahalleliyi yanına çağırır, ama yakında uyuyan köpeği de uyandırır.
-- **Çatı parkuru:** sokak duvarlarındaki yağmur borularına ve sarmaşıklara doğru yürüyünce kedi tırmanır (yakındaki tırmanma yeri küçük bir okla işaretlenir); tepede çatıya geçer. Kiremit çatılarda yürünür, koşup zıplayarak dar sokakların üstünden karşı çatıya atlanır; bir kat yüksekteki çatının kenarına zıplayınca kedi pençeleriyle tutunup çıkar. Çatılarda ekstra puanlı balıklar bekler; yukarıdayken köpekler peşini bırakır. Yüksekten atlayan kedi dört ayak üstüne düşer.
-- **Harita** düğmesi kamerayı semtin tepesine kaldırır (kuzey yukarıda): sen, hedef, hikâyedeki kişiler, bulunan ve bulunmayan kartpostal yerleri ve köpekler işaretlidir. Sürükleyerek gezilir, iki parmakla yakınlaşılır.
-- Görevler: balık topla, mahalleliyle dost ol, gerçek yerleri keşfet (Kırmızı Mektep, Galata Kulesi, Kız Kulesi, Ayasofya…), kayıp yavruları yuvaya götür.
-- Köpekler devriye gezer ya da uyur (yanından koşarsan uyanır); ana caddelerde araba trafiği var.
-- Puan, süre ve hasarsız bitirme ile 1–3 yıldız; tecrübe puanıyla rütbe atlayıp yeni kediler açılır.
+| | |
+|---|---|
+| **Gerçek şehir** | Sokaklar, binalar ve yokuşlar OpenStreetMap ve yükseklik verisinden; çevrede 26 km'lik arazi, Boğaz, Haliç, köprüler |
+| **Sokaklar** | Asfalt, bordürlü kaldırım, arnavut kaldırımı · lamba, konteyner, grafiti · trafik ışıkları, yaya geçitleri, park etmiş arabalar |
+| **Cepheler** | Cumba, demir balkon, saksı, klima, dükkân tentesi, çamaşır ipi, elektrik kablosu |
+| **Boğaz** | Dalgalanan su, köpük izi bırakan gemiler ve vapurlar, kıyı şeridi, binlerce ağaç, gölgeler |
+| **Simge yapılar** | Dokulu Galata Kulesi ve Kız Kulesi; kubbeli, minareli camiler |
+| **Mahalleli** | Yumuşak hatlı, gerçek oranlı karakterler; göz kırpar, kediye döner |
+| **Kedi** | Zıplar, tırmanır, çatıda koşar; durunca oturur, patisini yalar, yatar |
+| **Ses** | Kodla üretilen efektler, dalga ve martı sesi, hicaz makamında ud ve def |
+
+### Kontroller
+
+| Telefon | Tarayıcı | |
+|---|---|---|
+| Ekranın solunda sürükle | W A S D, ↑ ↓ | Yürü |
+| Ekranın sağında sürükle | ← → veya Q E | Etrafa bak |
+| **KOŞ** (aç/kapa) | Shift | Koş |
+| **ZIPLA** | Boşluk | Zıpla, kenara tutun |
+| **miyav** | V | Mahalleliyi çağır (uyuyan köpeği uyandırabilir) |
+| Harita düğmesi | M | Semte yukarıdan bak |
+| ♪ | | Sesi aç/kapa |
+
+Kamera sadece sen çevirince döner; telefon tarayıcısında sayfa kaymaz, yakınlaşmaz.
+
+### Çatı parkuru
+
+```mermaid
+flowchart LR
+  A["Sokak"] -->|"boruya ya da sarmaşığa yürü"| B["Tırmanma"]
+  B -->|"tepeye var"| C["Çatı"]
+  C -->|"koş + zıpla"| D["Karşı çatı"]
+  C -->|"bir kat yükseğe zıpla"| E["Pençeyle tutunup çık"]
+  C -->|"kenardan atla"| A
+```
+
+Yakındaki tırmanma yerini küçük bir ok gösterir. Kasalar, alçak duvarlar, banklar, konteynerler ve park etmiş arabalar da zıplayarak çıkılan yerlerdir.
+
+### Görevler ve puan
+
+| Görev | Nasıl |
+|---|---|
+| Balık | Sokaklarda topla; kasa tepesindekiler 2 kat, çatıdakiler 3 kat puan |
+| Dost | Mahallelinin yanında biraz bekle |
+| Keşif | Gerçek yerlere git: Kırmızı Mektep, Galata Kulesi, Kız Kulesi, Ayasofya… |
+| Yavru | Kayıp yavruları yuvaya götür |
+
+| Tehlike | Kaçış |
+|---|---|
+| Köpek | Devriye gezer ya da uyur; yükseğe çık, peşini bırakır |
+| Araba | Ana caddelerde trafik; kırmızıda durur |
+
+Puan, süre ve hasarsız bitirme ile 1–3 yıldız; tecrübe puanıyla rütbe atlanır, yeni kediler açılır.
 
 ## Hikâye: Balat — "Fındık nerede?"
 
-Melek Teyze'nin turuncu yavrusu Fındık kaybolmuştur. Kedi, mahallenin insanlarıyla konuşup ipuçlarını takip ederek gerçek yerlerden geçer: Fener Rum Lisesi (Kırmızı Mektep), Ahrida Sinagogu, Sveti Stefan (Demir Kilise), Fener İskelesi. Yol boyunca:
+Melek Teyze'nin yavrusu Fındık kaybolmuştur:
 
-- Mahalleliyle konuşmalar (Melek Teyze, Niko, Rıza Reis): insan oranlı, yumuşak hatlı karakterler; kadınlarda kirpik, ruj ve allık, renkli ayakkabılar.
-- Her yerde o yer hakkında gerçek bilgiler veren bir **kartpostal**; ana yolun dışındaki yerlerde (Fethiye Camii, Rum Patrikhanesi, Yanbol Sinagogu, Surp Hireşdagabet) gezerek bulunan ek kartpostallar. Toplam 9 kart.
-- İpucu ve yön oku yalnızca **?** düğmesine basınca ya da uzun süre ilerlenmezse görünür; yol kendin bulunur.
-- Uyuyan köpeği uyandırmadan geçersen "Sessiz pati" bonusu.
-- Sonunda bulduğun kartlardan sorulan kısa bir **bilgi yarışması**, ardından puan ve yıldızlar. Sıradaki semt açılır; istersen Balat'ta kalıp **serbest gezintiye** devam edip kaçırdığın kartpostalları ararsın.
-- Bulunan kartpostallar ana ekrandaki **İstanbul Defteri**'nde saklanır.
+```mermaid
+flowchart TB
+  subgraph y1 ["1. Yarı: ipuçları"]
+    direction LR
+    A["Renkli Merdivenler<br/>Melek Teyze"] --> B["Kırmızı Mektep<br/>Niko"] --> C["Ahrida Sinagogu<br/>kırmızı kurdele"] --> D["Demir Kilise<br/>uyuyan köpek"]
+  end
+  subgraph y2 ["2. Yarı: Fındık"]
+    direction LR
+    E["Fener İskelesi<br/>Rıza Reis'in 3 balığı"] --> F["Rıhtım<br/>Fındık'ı bul"] --> G["Melek Teyze'ye<br/>götür"] --> H["Bilgi yarışması<br/>ve yıldızlar"]
+  end
+  y1 --> y2
+```
+
+- **9 kartpostal:** her durakta biri, gezerek bulunan 4 tane daha (Fethiye Camii, Rum Patrikhanesi, Yanbol Sinagogu, Surp Hireşdagabet). Hepsi ana ekrandaki **İstanbul Defteri**'nde saklanır.
+- İpucu yalnızca **?** ile ya da uzun süre ilerlenmezse çıkar. Köpeği uyandırmadan geçmek "Sessiz pati" bonusu verir.
+- Bitince sıradaki semt açılır; istersen Balat'ta serbest gezmeye devam edersin.
 
 Diğer dört semt şimdilik klasik görevlerle oynanıyor; hikâyeleri sırada.
 
@@ -87,38 +133,34 @@ iPhone veya Android telefonda **Expo Go** uygulamasıyla terminaldeki QR kodu ok
 npx expo start --web
 ```
 
-Tarayıcıda W/S ve yukarı/aşağı okları ile ileri-geri, A/D ile yana yürünür; sol/sağ oklar (veya Q/E) kamerayı çevirir. Shift ile koşulur, boşluk ile zıplanır, V ile miyavlanır, M haritayı açar, Esc ile durdurulur.
+Tarayıcıdaki tuşlar yukarıdaki kontroller tablosunda; Esc oyunu durdurur.
+
+## Nasıl çalışır
+
+```mermaid
+flowchart LR
+  O["OpenStreetMap (.osm)"] --> P["tools/osm2game.py"]
+  T["Terrain Tiles"] --> E["tools/elevation.py<br/>tools/region.py"]
+  P --> J["assets/maps/*.json"]
+  E --> J
+  J --> W["world.ts · roofs.ts<br/>ızgara, yükseklik, çatılar"]
+  W --> G["engine.ts<br/>oyun kuralları"]
+  W --> C["city.ts · far.ts<br/>3D şehir"]
+  G --> S["stage.ts<br/>three.js + expo-gl"]
+  C --> S
+```
 
 ## Proje yapısı
 
-```
-App.tsx                  ekranlar arası geçiş, ilerleme kaydı
-src/game/levels.ts       semtler, görevler, rütbeler, kediler
-src/game/world.ts        harita verisini okuma, çarpışma ızgarası, kaldırımlar, yükseklik, yol bulma
-src/game/furniture.ts    sokak eşyaları: lambalar, konteynerler, park etmiş arabalar, trafik ışıkları, yaya geçitleri
-src/game/engine.ts       oyun kuralları (kedi, zıplama, tırmanma, köpekler, arabalar, görevler, hikâye adımları, puan)
-src/game/roofs.ts        çatı yükseklikleri, tırmanılan borular ve sarmaşıklar (oyun ve 3D şehir ortak kullanır)
-src/game/story.ts        hikâyeler, kartpostallar ve yarışma soruları
-src/three/city.ts        3D şehir: binalar, çatılar, cumbalar, camiler, yollar, kaldırımlar, sokak eşyaları, su, ağaçlar
-src/three/far.ts         semtin dışındaki şehir: arazi, deniz, uzak evler, camiler, kuleler, köprüler, gemiler
-src/three/carshape.ts    yuvarlak çizgi film arabası (hareket eden ve park etmiş arabalar için)
-src/three/landmarks.ts   dokulu Galata Kulesi ve Kız Kulesi modelleri
-src/three/streetlife.ts  cephe ayrıntıları: balkonlar, saksılar, klimalar, tenteler, çamaşır ipleri, kablolar
-src/three/textures.ts    cephe, kiremit, asfalt, kaldırım ve grafiti dokuları (kodla üretilir)
-src/three/sculpt.ts      yumuşak hatlı karakterler için kil gibi yontma (mesafe alanı + yüzey ağı)
-src/three/props.ts       kedi (pozlarıyla), köpek, mahalleli, kasa/duvar/bank, balık, araba, vapur, martı modelleri
-src/three/stage.ts       gökyüzü, ışık, takip kamerası, harita kamerası, hareketli nesneler
-src/screens/Game3DScreen.tsx  3D oyun ekranı, dokunmatik kontroller, konuşma, kartpostal, yarışma, harita
-src/screens/NotebookScreen.tsx  İstanbul Defteri: bulunan kartpostallar
-src/sound.ts             ses efektleri, ortam sesi ve müzik (expo-audio), ses açma/kapama
-src/game/scene.ts, render.ts, sprites.ts  eski 2D izometrik çizim (ana ekran ve harita kartları)
-src/screens/             ana ekran, semtler, oyun ekranları
-tools/osm2game.py        .osm dosyasını oyun haritasına (assets/maps/*.json) çevirir: binalar, yollar, kaldırımlar
-tools/elevation.py       semtin yükseklik verisini ekler (8 m aralıkla)
-tools/region.py          semtin çevresindeki 26 km'lik araziyi ve denizi ekler (100 m aralıkla)
-tools/sounds.py          oyunun seslerini ve müziğini üretir (assets/sounds)
-data/osm/                OpenStreetMap'ten indirilen ham veriler
-```
+| Yer | İçindekiler |
+|---|---|
+| `src/game/` | Oyun mantığı: `engine` (kurallar), `world` (harita, yükseklik), `roofs` (çatılar, borular), `furniture` (sokak eşyaları), `story` (hikâye, kartpostallar), `levels` (semtler, kediler); `scene`, `render`, `sprites` eski 2D çizim |
+| `src/three/` | 3D çizim: `city` (semt), `far` (çevredeki şehir, Boğaz), `streetlife` (cepheler), `landmarks` (kuleler), `props` (kedi, insanlar, araçlar), `sculpt` (yumuşak hatlı modeller), `textures`, `stage` (kamera, ışık) |
+| `App.tsx`, `src/screens/` | Ekranlar arası geçiş ve ilerleme kaydı; ana ekran, semtler, 3D oyun, İstanbul Defteri |
+| `src/sound.ts` | Efektler, ortam sesi, müzik |
+| `tools/` | Veri ve ses üretimi: `osm2game`, `elevation`, `region`, `sounds` |
+| `data/osm/` | OpenStreetMap'ten indirilen ham veriler |
+| `assets/` | Oyun haritaları ve sesler |
 
 ## Harita verisini yeniden üretme
 
