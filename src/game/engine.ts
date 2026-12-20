@@ -1,10 +1,10 @@
 import { LevelDef, MissionKey, POINTS, CATS, CatSkin } from './levels';
 import { mulberry, screenToWorldDir } from './iso';
 import { STORIES, StoryDef, Line, Question, QUESTIONS } from './story';
-import { furnitureOf, lightState, Light } from './furniture';
+import { furnitureOf, lightState, Light, HALF } from './furniture';
 import {
   World, Spot, buildWorld, free, free as freeAt, pointAt, findPlace, nearestSpot, findPath, latLonToWorld, reachable,
-  heightAt,
+  heightAt, blocked,
 } from './world';
 import { topAt, roofsOf, climbsNear } from './roofs';
 
@@ -33,6 +33,7 @@ export interface Cat {
   mantle: { t: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number } | null; // pulling itself up onto a ledge
   peak: number; // highest point of the current fall
   tips: number; // climbing hints already shown, as bits
+  carry: number; // the basket whose errand the cat holds in its mouth, -1 for none
 }
 export interface Fish { x: number; y: number; got: boolean; bob: number; story?: boolean; hidden?: boolean; z?: number }
 export interface Friend { x: number; y: number; type: FriendType; prog: number; done: boolean; face: 1 | -1 }
@@ -44,6 +45,26 @@ export interface Dog {
 }
 // lane: sideways offset from the road's centre line, along (-hy, hx) of the car's heading
 export interface Car { road: number; s: number; dir: number; speed: number; color: string; x: number; y: number; hx: number; hy: number; lane: number }
+// Townspeople out on the streets. Some feed a cat, some shoo it away, children run after it.
+export type Mood = 'feeder' | 'shoo' | 'kid' | 'plain';
+export interface Walker {
+  x: number; y: number; type: FriendType; mood: Mood;
+  road: number; s: number; dir: number; side: number; speed: number;
+  phase: number; heading: number; moving: boolean;
+  st: 'walk' | 'watch' | 'feed' | 'chase' | 'shoo' | 'back';
+  t: number; done: boolean; cool: number;
+}
+export interface Treat { x: number; y: number; got: boolean }
+// A basket let down from a window on a rope: the neighbour asks for something from the shops.
+export type Errand = 'ekmek' | 'gazete' | 'simit';
+export interface Basket {
+  x: number; y: number; nx: number; ny: number; // under the window, out from the wall
+  sill: number; // the window sill above the street
+  who: FriendType; want: Errand;
+  item: { x: number; y: number }; // where the thing to fetch lies
+  st: 'wait' | 'asked' | 'carried' | 'done'; t: number;
+}
+export interface Say { x: number; y: number; text: string; t: number }
 export interface Floater { x: number; y: number; text: string; t: number; color: string }
 
 export interface StoryNpc { name: string; type: FriendType; x: number; y: number }
@@ -73,6 +94,7 @@ export interface Game {
   score: number; hits: number; counts: Record<MissionKey, number>; need: Record<MissionKey, number>;
   floaters: Floater[]; toast: { text: string; t: number } | null; shake: number; hud: number; events: string[];
   story: StoryRun | null;
+  walkers: Walker[]; treats: Treat[]; says: Say[]; baskets: Basket[];
 }
 
 const worlds = new Map<string, World>();
@@ -314,13 +336,15 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
   const skin = CATS.find((c) => c.id === skinId) ?? CATS[0];
   return {
     level, world, rank, t: 0, over: null,
-    cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin, z: 0, vz: 0, grounded: true, idle: 0, meow: 0, climb: -1, mantle: null, peak: 0, tips: 0 },
+    cat: { x: start.x, y: start.y, face: 1, heading: 0, phase: 0, moving: false, inv: 0, lives: maxLives, maxLives, stamina: 1, sprinting: false, speed: 0, skin, z: 0, vz: 0, grounded: true, idle: 0, meow: 0, climb: -1, mantle: null, peak: 0, tips: 0, carry: -1 },
     fish, friends, landmarks, kittens, nest, dogs, cars, perches, story, free: false,
     perchCells: cellsOf(perches), lights: lightsByRoad(furn.lights),
     score: 0, hits: 0,
     counts: { fish: 0, friend: 0, landmark: 0, kitten: 0 },
     need: { fish: level.fish, friend: level.friend, landmark: landmarks.length, kitten: level.kitten },
     floaters: [], toast: { text: `${level.name}'a hoş geldin!`, t: 2.5 }, shake: 0, hud: 1, events: [],
+    walkers: placeWalkers(world, level.seed, centres, canReach), treats: [], says: [],
+    baskets: placeBaskets(world, level.seed, start, centres, canReach),
   };
 }
 
@@ -594,6 +618,9 @@ export function update(g: Game, dt: number, input: Input) {
       }
     }
   }
+
+  updateWalkers(g, dt);
+  updateBaskets(g, dt);
 
   // ---- dogs
   for (const dog of g.dogs) {
@@ -873,6 +900,252 @@ export function wander(g: Game) {
   g.cat.inv = 2;
   toast(g, `${g.level.name} artık senin. Keyfine bak!`, 3);
   g.hud++;
+}
+
+// ---------------------------------------------------------------- townspeople
+
+const WALK_LINES: Record<Mood, string[]> = {
+  feeder: ['Pisi pisi! Gel bakalım.', 'Aman ne güzel kedi! Bekle, mama var.', 'Acıkmışsın sen, gel kuzum.'],
+  shoo: ['Pişt! Hadi git bakalım!', 'Kışt! Tezgâha yaklaşma!', 'Hoşt! Bugün balık yok sana!'],
+  kid: ['Kedi! Kedi! Gel buraya!', 'Bekle pisi, seveceğim!', 'Anne bak, kedi kaçıyor!'],
+  plain: ['Günaydın pisi.', 'Ooo, mahallenin kedisi!', 'Selam minnoş.'],
+};
+const pickLine = (m: Mood) => WALK_LINES[m][Math.floor(Math.random() * WALK_LINES[m].length)];
+
+function say(g: Game, x: number, y: number, text: string) {
+  g.says = g.says.filter((q) => Math.hypot(q.x - x, q.y - y) > 0.5);
+  g.says.push({ x, y, text, t: 0 });
+}
+
+// Walkers on the side streets around the places the cat goes, each on a pavement of its own street.
+function placeWalkers(world: World, seed: number, centres: number[][], ok: (s: Spot) => boolean): Walker[] {
+  const rnd = mulberry(seed * 7 + 11); // its own stream: the rest of the level stays as it was
+  const roads = world.roads.map((r, i) => ({ r, i })).filter(({ r }) => r.cls !== 'main' && r.len > 30 &&
+    centres.some(([cx, cy]) => {
+      const [x, y] = pointAt(r, r.len / 2);
+      return Math.hypot(x - cx, y - cy) < 260;
+    }));
+  for (let i = roads.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [roads[i], roads[j]] = [roads[j], roads[i]];
+  }
+  const types: FriendType[] = ['teyze', 'abla', 'amca', 'simitci', 'balikci', 'cocuk', 'cocuk', 'abla', 'teyze'];
+  const out: Walker[] = [];
+  for (const { r, i } of roads) {
+    if (out.length >= 26) break;
+    const s0 = r.len * (0.2 + rnd() * 0.6);
+    const [x, y] = pointAt(r, s0);
+    if (!ok({ x, y, road: i, s: s0 }) || out.some((o) => Math.hypot(o.x - x, o.y - y) < 25)) continue;
+    const type = types[Math.floor(rnd() * types.length)];
+    const mood: Mood = type === 'cocuk' ? 'kid' : type === 'simitci' || type === 'balikci' ? (rnd() < 0.6 ? 'shoo' : 'plain') : rnd() < 0.65 ? 'feeder' : 'plain';
+    const w: Walker = {
+      x, y, type, mood, road: i, s: s0, dir: rnd() < 0.5 ? 1 : -1, side: rnd() < 0.5 ? 1 : -1,
+      speed: type === 'cocuk' ? 1.5 : type === 'amca' || type === 'teyze' ? 0.95 : 1.25,
+      phase: rnd() * 6, heading: 0, moving: true, st: 'walk', t: 0, done: false, cool: 0,
+    };
+    onPavement(world, w);
+    out.push(w);
+  }
+  return out;
+}
+
+// Put a walker at its place along its street, on the pavement at the side it keeps to.
+function onPavement(world: World, w: Walker) {
+  const r = world.roads[w.road];
+  const [x, y, tx, ty] = pointAt(r, w.s);
+  const nx = -ty * w.side, ny = tx * w.side;
+  let off = HALF[r.cls] + 0.8;
+  while (off > 0 && !free(world, x + nx * off, y + ny * off, 0.3)) off -= 0.4;
+  w.x = x + nx * Math.max(0, off);
+  w.y = y + ny * Math.max(0, off);
+  w.heading = Math.atan2(ty * w.dir, tx * w.dir);
+}
+
+function updateWalkers(g: Game, dt: number) {
+  const { world: w, cat: c } = g;
+  const low = c.z < 1.6 && c.climb < 0;
+  const meowed = g.events.includes('meow');
+  for (const p of g.walkers) {
+    const d = d2(p.x, p.y, c.x, c.y);
+    p.cool = Math.max(0, p.cool - dt);
+    p.t += dt;
+    const face = () => { p.heading = Math.atan2(c.y - p.y, c.x - p.x); };
+    if (p.st === 'walk') {
+      const r = w.roads[p.road];
+      p.s += p.dir * p.speed * dt;
+      if (p.s < 2 || p.s > r.len - 2) { p.dir *= -1; p.s = Math.max(2, Math.min(r.len - 2, p.s)); }
+      onPavement(w, p);
+      p.moving = true;
+      p.phase += dt * p.speed * 3.6;
+      if (p.done || p.cool > 0 || !low) continue;
+      if (p.mood === 'feeder' && (d < 5 || (meowed && d < 10))) {
+        p.st = 'watch'; p.t = 0;
+        say(g, p.x, p.y, pickLine('feeder'));
+      } else if (p.mood === 'shoo' && d < 2.6) {
+        p.st = 'shoo'; p.t = 0; p.cool = 10;
+        say(g, p.x, p.y, pickLine('shoo'));
+        // a flap of the apron: the cat jumps back out of reach
+        const l = d || 1;
+        if (c.grounded && !c.mantle) move(w, c, ((c.x - p.x) / l) * 14, ((c.y - p.y) / l) * 14, 0.12, 0.4, c.z);
+        g.events.push('hurt');
+      } else if (p.mood === 'kid' && d < 7) {
+        p.st = 'chase'; p.t = 0;
+        say(g, p.x, p.y, pickLine('kid'));
+      } else if (p.mood === 'plain' && d < 2.5) {
+        p.cool = 20;
+        say(g, p.x, p.y, pickLine('plain'));
+      }
+    } else if (p.st === 'watch') {
+      face();
+      p.moving = false;
+      if (d > 10 || !low) { p.st = 'walk'; p.cool = 6; }
+      else if (p.t > 1.4) {
+        // a little bowl of food on the ground, toward the cat
+        const l = d || 1;
+        g.treats.push({ x: p.x + ((c.x - p.x) / l) * 0.8, y: p.y + ((c.y - p.y) / l) * 0.8, got: false });
+        say(g, p.x, p.y, 'Al bakalım, afiyet olsun!');
+        p.st = 'feed'; p.t = 0; p.done = true;
+      }
+    } else if (p.st === 'feed' || p.st === 'shoo') {
+      p.moving = false;
+      if (p.st === 'feed') face();
+      if (p.t > 2.2) { p.st = 'walk'; }
+    } else if (p.st === 'chase') {
+      face();
+      p.moving = true;
+      const l = d || 1;
+      move(w, p, ((c.x - p.x) / l) * 3.6, ((c.y - p.y) / l) * 3.6, dt, 0.3);
+      p.phase += dt * 3.6 * 3;
+      if (d < 1.2 && low) {
+        p.done = true; p.st = 'back'; p.t = 0;
+        say(g, p.x, p.y, 'Yakaladım! Ne yumuşacıksın!');
+        gain(g, c.x, c.y, 60, '#ff7aa2');
+        toast(g, 'Çocuk seni sevdi. Biraz da kedi olmak bu!', 2);
+        g.events.push('friend');
+      } else if (p.t > 7 || !low || d > 15) {
+        p.st = 'back'; p.t = 0; p.cool = 12;
+        say(g, p.x, p.y, 'Ya, kaçtı!');
+      }
+    } else if (p.st === 'back') {
+      // back to the pavement and on along the street
+      const [x, y, tx, ty] = pointAt(w.roads[p.road], p.s);
+      const r = w.roads[p.road];
+      const off = HALF[r.cls] + 0.8;
+      const hx = x - ty * p.side * off, hy = y + tx * p.side * off;
+      const l = d2(p.x, p.y, hx, hy);
+      if (l < 0.6 || p.t > 8 || !move(w, p, ((hx - p.x) / (l || 1)) * 1.6, ((hy - p.y) / (l || 1)) * 1.6, dt, 0.3)) { p.st = 'walk'; continue; }
+      p.heading = Math.atan2(hy - p.y, hx - p.x);
+      p.moving = true;
+      p.phase += dt * 1.6 * 3.6;
+    }
+  }
+  // food bowls
+  for (const t of g.treats) {
+    if (!t.got && d2(t.x, t.y, c.x, c.y) < 1.1 && c.z < 0.6) {
+      t.got = true;
+      c.stamina = 1;
+      gain(g, t.x, t.y, POINTS.fish);
+      toast(g, 'Mama! Afiyet olsun, koşmaya da gücün geldi.', 1.8);
+      g.events.push('fish');
+    }
+  }
+  for (const q of g.says) q.t += dt;
+  if (g.says.length) g.says = g.says.filter((q) => q.t < 2.6);
+}
+
+// ---------------------------------------------------------------- baskets
+
+export const BASKET_Z = 0.95; // how high the basket hangs: the cat has to jump to reach it
+export const ERRAND: Record<Errand, { name: string; acc: string; from: string }> = {
+  ekmek: { name: 'ekmek', acc: 'ekmeği', from: 'fırının önünden' },
+  gazete: { name: 'gazete', acc: 'gazeteyi', from: 'bakkalın önünden' },
+  simit: { name: 'simit', acc: 'simidi', from: 'simitçiden' },
+};
+
+// Windows of houses on the streets around the start and the story's places.
+function placeBaskets(world: World, seed: number, start: Spot, centres: number[][], ok: (s: Spot) => boolean): Basket[] {
+  const rnd = mulberry(seed * 5 + 23);
+  const { tops } = roofsOf(world);
+  const out: Basket[] = [];
+  const wants: Errand[] = ['ekmek', 'gazete', 'simit', 'ekmek'];
+  const who: FriendType[] = ['teyze', 'abla', 'teyze', 'amca'];
+  const order = world.data.buildings.map((_, i) => i).filter((i) => {
+    const r = world.data.buildings[i][2];
+    return tops[i].stand && centres.some(([cx, cy]) => Math.hypot(r[0] - cx, r[1] - cy) < 160) && Math.hypot(r[0] - start.x, r[1] - start.y) > 15;
+  });
+  order.sort((a, b) => {
+    const ra = world.data.buildings[a][2], rb = world.data.buildings[b][2];
+    return Math.hypot(ra[0] - start.x, ra[1] - start.y) - Math.hypot(rb[0] - start.x, rb[1] - start.y);
+  });
+  for (const bi of order) {
+    if (out.length >= 4) break;
+    const t = tops[bi];
+    const ring = world.data.buildings[bi][2];
+    const n = ring.length / 2;
+    let a2 = 0;
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; a2 += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1]; }
+    const sg = a2 > 0 ? 1 : -1;
+    // the 3D town hangs a wooden bay window on the longest street wall: keep clear of it
+    let bay = -1, bayLen = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = ring[i * 2], ay = ring[i * 2 + 1], bx = ring[j * 2], by = ring[j * 2 + 1];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len <= bayLen || len < 5 || t.h < 7.5) continue;
+      const nx = sg * (by - ay) / len, ny = -sg * (bx - ax) / len;
+      const mx = (ax + bx) / 2, my = (ay + by) / 2;
+      if (!blocked(world, mx + nx * 2.5, my + ny * 2.5) && !blocked(world, mx + nx * 4, my + ny * 4)) { bay = i; bayLen = len; }
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = ring[i * 2], ay = ring[i * 2 + 1], bx = ring[j * 2], by = ring[j * 2 + 1];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 4 || i === bay) continue;
+      const ux = (bx - ax) / len, uy = (by - ay) / len, nx = sg * uy, ny = -sg * ux;
+      const mx = (ax + bx) / 2, my = (ay + by) / 2;
+      const x = mx + nx * 0.55, y = my + ny * 0.55;
+      if (!free(world, x + nx * 0.6, y + ny * 0.6, 0.5) || !free(world, x + nx * 2, y + ny * 2, 0.5)) continue;
+      const g0 = heightAt(world, x, y);
+      if (t.lift + t.h - g0 < 7) continue; // a second floor to lean out of
+      if (!ok({ x: x + nx, y: y + ny, road: 0, s: 0 }) || out.some((o) => Math.hypot(o.x - x, o.y - y) < 45)) continue;
+      // the errand lies a short walk away, along the streets
+      const far = world.spots.filter((s) => ok(s) && Math.hypot(s.x - x, s.y - y) > 25 && Math.hypot(s.x - x, s.y - y) < 60);
+      if (!far.length) continue;
+      const it = far[Math.floor(rnd() * far.length)];
+      const k = out.length;
+      out.push({ x, y, nx, ny, sill: 4.3, who: who[k], want: wants[k], item: { x: it.x, y: it.y }, st: 'wait', t: 0 });
+      break;
+    }
+  }
+  return out;
+}
+
+function updateBaskets(g: Game, dt: number) {
+  const c = g.cat;
+  g.baskets.forEach((b, k) => {
+    b.t += dt;
+    const d = d2(b.x, b.y, c.x, c.y);
+    const e = ERRAND[b.want];
+    if (b.st === 'wait' && d < 9 && c.z < 3) {
+      b.st = 'asked'; b.t = 0;
+      say(g, b.x, b.y, `Kedicik! ${e.from} bana ${e.name} getirir misin?`);
+      toast(g, `Sepete ${e.name} götür: sepet yüksekte, zıplaman gerekecek.`, 3);
+      g.events.push('meow');
+    } else if (b.st === 'asked' && c.carry < 0 && d2(b.item.x, b.item.y, c.x, c.y) < 1.3 && c.z < 0.6) {
+      b.st = 'carried'; b.t = 0;
+      c.carry = k;
+      toast(g, `${e.acc[0].toUpperCase()}${e.acc.slice(1)} ağzına aldın. Şimdi sepete!`, 2.2);
+      g.events.push('fish');
+    } else if (b.st === 'carried' && c.carry === k && d < 1.1 && c.z > BASKET_Z - 0.45) {
+      b.st = 'done'; b.t = 0;
+      c.carry = -1;
+      say(g, b.x, b.y, 'Aferin sana! Al, bu da senin payın.');
+      gain(g, b.x, b.y, 150, '#ffd36e');
+      toast(g, 'Sepet yukarı çekildi. Mahalle seni sevmeye başladı!', 2.4);
+      g.treats.push({ x: b.x + b.nx * 1.3, y: b.y + b.ny * 1.3, got: false });
+      g.events.push('friend');
+    }
+  });
 }
 
 const TIP_PIPE = 1, TIP_ROOF = 2, TIP_LEDGE = 4;

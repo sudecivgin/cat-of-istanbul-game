@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LevelDef } from '../game/levels';
-import { Game, nextTarget, getWorld, hintOn, floorUnder } from '../game/engine';
+import { Game, nextTarget, getWorld, hintOn, floorUnder, BASKET_Z } from '../game/engine';
 import { roofsOf, topAt, climbsNear } from '../game/roofs';
 import { CARDS } from '../game/story';
 import { heightAt, onWalk, CURB, regionAt } from '../game/world';
@@ -88,6 +88,10 @@ export class Stage {
   private fish: ReturnType<typeof P.makeFish>[] = [];
   private cars: THREE.Group[] = [];
   private npcs: (P.Person & { h: number })[] = [];
+  private walkers: (P.Person & { k: number; h: number })[] = [];
+  private treats: THREE.Group[] = [];
+  private baskets: { basket: THREE.Group; rope: THREE.Mesh; item: THREE.Group; mark: THREE.Object3D; who: P.Person; top: number }[] = [];
+  private mouth: THREE.Group | null = null; // what the cat is carrying
   private ribbon: THREE.Group | null = null;
   private nest: THREE.Group | null = null;
   private beacon = P.makeBeacon();
@@ -207,6 +211,67 @@ export class Stage {
       o.position.set(p.x, this.gnd(p.x, p.y), p.y);
       o.rotation.y = -Math.atan2(p.ay, p.ax);
     }
+    this.walkers = g.walkers.map((w) => {
+      const p = P.makePerson(w.type);
+      add(p.root);
+      p.marker.visible = false;
+      P.setNear(p, false);
+      return { ...p, k: 0, h: w.heading };
+    });
+    this.treats = [];
+    // windows with a neighbour leaning out and a basket on a rope
+    this.baskets = g.baskets.map((b) => {
+      const wx = b.x - b.nx * 0.55, wy = b.y - b.ny * 0.55;
+      const g0 = heightAt(g.world, b.x, b.y);
+      const sill = g0 + b.sill;
+      const ry = -Math.atan2(b.ny, b.nx);
+      const at = (o: number, y: number, along = 0) => new THREE.Vector3(wx + b.nx * o - b.ny * along, y, wy + b.ny * o + b.nx * along);
+      const win = new THREE.Group();
+      const box = (w: number, h: number, d: number, col: string, p: THREE.Vector3) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(d, h, w), P.lambert(col));
+        m.position.copy(p);
+        m.rotation.y = ry;
+        m.castShadow = true;
+        win.add(m);
+        return m;
+      };
+      box(1.05, 1.45, 0.04, '#2e241f', at(0.03, sill + 0.55)); // the open window
+      for (const s2 of [1, -1]) box(0.5, 1.5, 0.05, '#55704d', at(0.07, sill + 0.55, s2 * 0.8)); // shutters
+      // a small wooden balcony in front of the window; it hides the legs
+      box(1.3, 0.95, 0.08, '#9a7350', at(0.45, sill - 0.5));
+      box(1.42, 0.07, 0.2, '#6b4e36', at(0.45, sill + 0.0));
+      box(1.42, 0.07, 0.14, '#6b4e36', at(0.47, sill - 0.96));
+      for (let i = 0; i < 5; i++) box(0.045, 0.86, 0.02, '#7a5a3e', at(0.5, sill - 0.5, -0.5 + i * 0.25));
+      // geraniums along the rail
+      for (const s2 of [-0.5, 0.5]) {
+        const pot = box(0.16, 0.14, 0.14, '#b4553a', at(0.5, sill + 0.1, s2));
+        pot.castShadow = false;
+        for (let k2 = 0; k2 < 5; k2++) {
+          const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 0), P.lambert(k2 % 2 ? '#d8343f' : '#4f7d36'));
+          f.position.copy(at(0.5 + Math.sin(k2 * 2.1) * 0.05, sill + 0.22 + (k2 % 2) * 0.04, s2 + Math.cos(k2 * 2.1) * 0.06));
+          win.add(f);
+        }
+      }
+      add(win);
+      const who = P.makePerson(b.who);
+      for (const l of who.legs) l.visible = false;
+      who.marker.visible = false;
+      who.root.position.copy(at(0.2, sill - 1.18));
+      who.root.rotation.y = ry;
+      add(who.root);
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 5), P.lambert('#cdb48a'));
+      add(rope);
+      const basket = P.makeBasket();
+      basket.rotation.y = ry;
+      add(basket);
+      const item = P.makeErrand(b.want);
+      item.position.set(b.item.x, this.gnd(b.item.x, b.item.y), b.item.y);
+      add(item);
+      const mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), P.lambert('#ffd36e', '#8a5a10'));
+      add(mark);
+      return { basket, rope, item, mark, who, top: sill };
+    });
+    this.mouth = null;
     this.npcs = (g.story?.npcs ?? []).map((n) => {
       const p = P.makePerson(n.type);
       add(p.root);
@@ -477,6 +542,67 @@ export class Stage {
       o.rotation.y = -Math.atan2(car.hy, car.hx);
     });
 
+    // people out on the streets: rough models far off, the fine ones close by
+    const cam = this.camera.position;
+    g.walkers.forEach((w, i) => {
+      const o = this.walkers[i];
+      const far = Math.hypot(w.x - cam.x, w.y - cam.z);
+      o.root.visible = far < 140;
+      if (!o.root.visible) return;
+      P.setNear(o, far < 16);
+      o.root.position.set(w.x, this.gnd(w.x, w.y), w.y);
+      let dh = w.heading - o.h;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      o.h += dh * Math.min(1, dt * 8);
+      o.root.rotation.y = -o.h;
+      o.k += ((w.moving ? 1 : 0) - o.k) * Math.min(1, dt * 6);
+      if (o.k > 0.02) P.walk(o, w.phase, o.k);
+      if (o.k < 0.98) P.idle(o, t + i * 1.3, w.st === 'watch' || w.st === 'feed' || w.st === 'shoo');
+    });
+    while (this.treats.length < g.treats.length) {
+      const b = P.makeBowl();
+      const tr = g.treats[this.treats.length];
+      b.position.set(tr.x, this.gnd(tr.x, tr.y), tr.y);
+      this.dynamic.add(b);
+      this.treats.push(b);
+    }
+    g.treats.forEach((tr, i) => { this.treats[i].visible = !tr.got; });
+
+    // baskets: down at jumping height until the errand is done, then pulled up to the window
+    g.baskets.forEach((b, i) => {
+      const o = this.baskets[i];
+      const g0 = heightAt(g.world, b.x, b.y);
+      const low = g0 + BASKET_Z;
+      const k = b.st === 'done' ? Math.min(1, b.t / 2.5) : 0;
+      const y = low + (o.top - 0.35 - low) * (k * k * (3 - 2 * k));
+      o.basket.position.set(b.x, y + Math.sin(t * 1.3 + i) * 0.02, b.y);
+      o.basket.rotation.z = Math.sin(t * 1.1 + i) * 0.04;
+      const top = o.top + 0.1, bottom = y + 0.27;
+      o.rope.position.set(b.x, (top + bottom) / 2, b.y);
+      o.rope.scale.y = Math.max(0.05, top - bottom);
+      o.item.visible = b.st === 'wait' || b.st === 'asked';
+      o.item.rotation.y = t * 0.8;
+      // a gold marker over what to fetch, then over the basket
+      o.mark.visible = b.st === 'asked' || b.st === 'carried';
+      const mx = b.st === 'carried' ? b.x : b.item.x, my = b.st === 'carried' ? b.y : b.item.y;
+      o.mark.position.set(mx, (b.st === 'carried' ? y + 0.75 : this.gnd(mx, my) + 0.85) + Math.sin(t * 3) * 0.08, my);
+      o.mark.rotation.y = t * 2;
+      P.setNear(o.who, Math.hypot(b.x - cam.x, b.y - cam.z) < 18);
+      P.idle(o.who, t + i * 1.9, b.st === 'asked' || (b.st === 'done' && b.t < 3));
+    });
+    // the errand in the cat's mouth
+    if (c.carry >= 0 && !this.mouth) {
+      this.mouth = P.makeErrand(g.baskets[c.carry].want);
+      this.mouth.children[this.mouth.children.length - 1].visible = false; // no shadow in the air
+      this.mouth.scale.setScalar(0.4);
+      this.mouth.position.set(0.1, -0.075, 0);
+      this.mouth.rotation.y = Math.PI / 2;
+      this.cat.head.add(this.mouth);
+    } else if (c.carry < 0 && this.mouth) {
+      this.cat.head.remove(this.mouth);
+      this.mouth = null;
+    }
+
     // people in the story turn toward the cat; the one you need now wears a gold marker
     const st = g.story;
     const step = st && !st.done ? st.def.steps[st.i] : null;
@@ -488,6 +614,7 @@ export class Stage {
         o.h += dh * Math.min(1, dt * 3);
       }
       o.root.rotation.y = -o.h;
+      P.setNear(o, Math.hypot(n.x - cam.x, n.y - cam.z) < 16);
       P.idle(o, t + i * 2.3, Math.hypot(c.x - n.x, c.y - n.y) < 4);
       o.marker.visible = !!step && (step.kind === 'talk' || step.kind === 'deliver') && step.npc?.name === n.name;
       o.marker.position.y = 2.15 + Math.sin(t * 3 + i) * 0.08;
@@ -623,6 +750,21 @@ export class Stage {
     this.map.h = Math.max(45, Math.min(520, this.map.h * f));
   }
   // Pins for the map, in screen points: the cat, the goal, the story's people and places, the dogs.
+  // What people are saying, at their heads on the screen.
+  bubbles(W: number, H: number) {
+    const g = this.game;
+    if (!g || !g.says.length) return [];
+    const v = new THREE.Vector3();
+    const out: { x: number; y: number; text: string; a: number }[] = [];
+    for (const q of g.says) {
+      if (Math.hypot(q.x - this.camera.position.x, q.y - this.camera.position.z) > 30) continue;
+      v.set(q.x, this.gnd(q.x, q.y) + 2.05, q.y).project(this.camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
+      out.push({ x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H, text: q.text, a: Math.min(1, (2.6 - q.t) * 3) });
+    }
+    return out;
+  }
+
   mapPins(W: number, H: number) {
     const g = this.game;
     if (!g) return [];

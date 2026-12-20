@@ -74,6 +74,7 @@ export function Game3DScreen(props: {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [run, setRun] = useState(0);
   const [pins, setPins] = useState<Pin[]>([]);
+  const [bubbles, setBubbles] = useState<ReturnType<Stage['bubbles']>>([]);
   const mapTouch = useRef<{ id: number; x: number; y: number } | null>(null);
   const pinch = useRef<number | null>(null);
   const [sound, setSoundState] = useState(soundOn());
@@ -126,6 +127,7 @@ export function Game3DScreen(props: {
       let last = Date.now();
       let lastHud = -1;
       let hudClock = 0;
+      let bubbleCount = 0;
       let time = 0;
       const frame = () => {
         const now = Date.now();
@@ -163,6 +165,12 @@ export function Game3DScreen(props: {
         r.render(st.scene, st.camera);
         ctx.endFrameEXP();
         hudClock += dt;
+        // what the neighbours say floats over their heads
+        if (g.says.length || bubbleCount) {
+          const b = phaseRef.current === 'play' ? st.bubbles(width, height) : [];
+          bubbleCount = b.length;
+          setBubbles(b);
+        }
         if (phaseRef.current === 'map' || st.map.k > 0.01) setPins(phaseRef.current === 'map' && st.map.k > 0.6 ? st.mapPins(width, height) : []);
         if (g.hud !== lastHud || hudClock > 0.12) {
           lastHud = g.hud;
@@ -435,6 +443,13 @@ export function Game3DScreen(props: {
           </Pressable>
         </>
       )}
+
+      {phase === 'play' && bubbles.map((b, i) => (
+        <View key={i} pointerEvents="none" style={[s.bubble, { left: b.x - 90, top: b.y - 44, opacity: b.a }]}>
+          <View style={s.bubbleBox}><Text style={s.bubbleText}>{b.text}</Text></View>
+          <View style={s.bubbleTail} />
+        </View>
+      ))}
 
       {phase === 'map' && (
         <>
@@ -764,6 +779,10 @@ const s = StyleSheet.create({
   mapIcon: { flexDirection: 'row', gap: 0 },
   mapFold: { width: 4.5, height: 11, borderWidth: 1.2, borderColor: WHITE, marginHorizontal: -0.6 },
   pin: { position: 'absolute', width: 160, alignItems: 'center' },
+  bubble: { position: 'absolute', width: 180, alignItems: 'center' },
+  bubbleBox: { backgroundColor: 'rgba(255,253,248,0.94)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, maxWidth: 180 },
+  bubbleText: { color: COLORS.ink, fontFamily: FONTS.medium, fontSize: 12, textAlign: 'center' },
+  bubbleTail: { width: 10, height: 10, backgroundColor: 'rgba(255,253,248,0.94)', transform: [{ rotate: '45deg' }], marginTop: -5 },
   pinDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: WHITE, marginTop: -6, alignItems: 'center', justifyContent: 'center' },
   pin_cat: { width: 18, height: 18, borderRadius: 9, marginTop: -9, backgroundColor: '#f08a24', borderWidth: 3 },
   pin_goal: { width: 16, height: 16, borderRadius: 8, marginTop: -8, backgroundColor: '#ffd36e' },

@@ -20,6 +20,10 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 |---|---|---|---|
 | <img src="docs/screenshots/3d-17-sarmasik.png" width="190" alt="Duvardaki sarmaşığa tırmanan kedi"> | <img src="docs/screenshots/3d-18-cati.png" width="190" alt="Kiremit çatıda kedi ve çatıdaki balık"> | <img src="docs/screenshots/3d-19-zipla.png" width="190" alt="Çatıdan çatıya zıplayan kedi"> | <img src="docs/screenshots/3d-7-harita.png" width="190" alt="Yukarıdan Balat haritası"> |
 
+| Mama veren abla | Kovalayan çocuk | Sepet sarkıtan teyze | Ağzında ekmek |
+|---|---|---|---|
+| <img src="docs/screenshots/3d-20-mama.png" width="190" alt="Kediye mama vermeye gelen abla"> | <img src="docs/screenshots/3d-21-cocuk.png" width="190" alt="Kedinin peşinden koşan çocuk"> | <img src="docs/screenshots/3d-22-sepet.png" width="190" alt="Pencereden sepet sarkıtan teyze"> | <img src="docs/screenshots/3d-23-ekmek.png" width="190" alt="Ağzında ekmekle sepete giden kedi"> |
+
 | Mahalleli | Arabalar |
 |---|---|
 | <img src="docs/screenshots/3d-8-mahalleli.png" width="190" alt="Mahalleliler"> | <img src="docs/screenshots/3d-9-arabalar.png" width="190" alt="Çizgi film tarzı arabalar"> |
@@ -33,7 +37,7 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 | **Cepheler** | Cumba, demir balkon, saksı, klima, dükkân tentesi, çamaşır ipi, elektrik kablosu |
 | **Boğaz** | Dalgalanan su, köpük izi bırakan gemiler ve vapurlar, kıyı şeridi, binlerce ağaç, gölgeler |
 | **Simge yapılar** | Dokulu Galata Kulesi ve Kız Kulesi; kubbeli, minareli camiler |
-| **Mahalleli** | Yumuşak hatlı, gerçek oranlı karakterler; göz kırpar, kediye döner |
+| **Mahalleli** | Yumuşak hatlı, gerçek oranlı karakterler; sokaklarda yürür, kediye tepki verir, konuşma baloncuklarıyla konuşur |
 | **Kedi** | Zıplar, tırmanır, çatıda koşar; durunca oturur, patisini yalar, yatar |
 | **Ses** | Kodla üretilen efektler, dalga ve martı sesi, hicaz makamında ud ve def |
 
@@ -65,6 +69,17 @@ flowchart LR
 
 Yakındaki tırmanma yerini küçük bir ok gösterir. Kasalar, alçak duvarlar, banklar, konteynerler ve park etmiş arabalar da zıplayarak çıkılan yerlerdir.
 
+### Yaşayan mahalle
+
+| Mahalleli | Kediyi görünce |
+|---|---|
+| Teyze, abla, amca | Çoğu "Pisi pisi!" deyip mama kabı bırakır: puan ve koşma gücü |
+| Simitçi, balıkçı | Bazıları "Pişt!" diye tezgâhtan kovar |
+| Çocuk | "Kedi!" diye peşinden koşar; yakalarsa sever, istersen kaç |
+| Pencerede teyze | Sepet sarkıtıp bir şey ister; götürünce sepeti çeker, aşağı mama atar |
+
+Uzaktaki kişiler sade, yakındakiler ayrıntılı modelle çizilir; telefon yorulmaz.
+
 ### Görevler ve puan
 
 | Görev | Nasıl |
@@ -73,6 +88,7 @@ Yakındaki tırmanma yerini küçük bir ok gösterir. Kasalar, alçak duvarlar,
 | Dost | Mahallelinin yanında biraz bekle |
 | Keşif | Gerçek yerlere git: Kırmızı Mektep, Galata Kulesi, Kız Kulesi, Ayasofya… |
 | Yavru | Kayıp yavruları yuvaya götür |
+| Sepet | Pencereden sarkıtılan sepete istenen şeyi (ekmek, gazete, simit) ağzında götür, zıplayıp sepete bırak |
 
 | Tehlike | Kaçış |
 |---|---|

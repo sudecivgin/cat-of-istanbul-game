@@ -212,26 +212,12 @@ const LOOKS: Record<FriendType, Look> = {
 
 const PERSON_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
 interface Feature { geo: THREE.BufferGeometry; color: string; x: number; y: number; z: number; sx: number; sy: number; sz: number; rx?: number; ry?: number; rz?: number; eye?: boolean }
-const sculpted = new Map<FriendType, { body: THREE.BufferGeometry; arm: THREE.BufferGeometry; head: THREE.BufferGeometry; feats: Feature[] }>();
+interface Parts { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; arm: THREE.BufferGeometry; head: THREE.BufferGeometry }
+const sculpted = new Map<FriendType, Parts & { feats: Feature[]; far: Parts }>();
 
-function bodyOf(L: Look) {
+function bodyOf(L: Look, k = 1) {
   const S = new Sculpt();
   const w = L.slim, b = L.belly ?? 0, hx = -(L.hunch ?? 0);
-  const leg = 0.082 * w;
-  for (const s of [1, -1]) {
-    const z = 0.085 * w * s;
-    if (L.skirt) S.limb([0, 0.7, z * 0.85], [0.005, 0.1, z * 0.85], 0.05, 0.04, L.skin, 0.02);
-    else {
-      S.limb([0, 0.88, z], [0.015, 0.47, z * 0.95], leg, leg * 0.8, L.bottom, 0.03);
-      S.limb([0.015, 0.47, z * 0.95], [0, 0.12, z * 0.92], leg * 0.78, leg * 0.66, L.bottom, 0.02);
-    }
-    const fz = L.skirt ? z * 0.85 : z * 0.92;
-    if (L.boots) S.limb([0, 0.1, fz], [0, 0.4, fz], 0.066, 0.07, L.shoes, 0.015, 0.01);
-    // round, chunky shoes with a pale sole
-    S.ellipsoid([0.04, 0.058, fz], [0.1, 0.058, 0.06], L.shoes, 0.03, 0.01);
-    S.ellipsoid([0.095, 0.048, fz], [0.06, 0.048, 0.058], L.shoes, 0.03, 0.01);
-    S.ellipsoid([0.045, 0.02, fz], [0.118, 0.024, 0.066], L.sole, 0.01, 0.014);
-  }
   // hips, belly, chest and round shoulders melt into one soft torso
   S.ellipsoid([0, 0.93, 0], [0.12, 0.12, 0.165 * w], L.bottom, 0.05);
   S.ellipsoid([hx * 0.5, 1.19, 0], [0.122 + b * 0.5, 0.235, 0.172 * w], L.top, 0.07);
@@ -255,10 +241,29 @@ function bodyOf(L: Look) {
   if (L.scarf) S.ellipsoid([hx, 1.42, 0], [0.15, 0.085, 0.19 * w], L.scarf, 0.06, 0.01); // the scarf falls onto the shoulders
   // a belt line between shirt and trousers
   if (!L.skirt && !L.apron) S.paint([0.02, 0.985, 0], [0.16, 0.012, 0.2], '#3a2c24', 0.8);
-  return S.build(0.012);
+  return S.build(0.012 * k);
 }
 
-function armOf(L: Look) {
+// One leg, hanging from the hip at the origin, so it can swing when walking.
+export const HIP = 0.88;
+function legOf(L: Look, k = 1) {
+  const S = new Sculpt();
+  const leg = 0.082 * L.slim;
+  const y = (v: number) => v - HIP;
+  if (L.skirt) S.limb([0, y(0.72), 0], [0.005, y(0.1), 0], 0.05, 0.04, L.skin, 0.02);
+  else {
+    S.limb([0, y(0.9), 0], [0.015, y(0.47), 0], leg, leg * 0.8, L.bottom, 0.03);
+    S.limb([0.015, y(0.47), 0], [0, y(0.12), 0], leg * 0.78, leg * 0.66, L.bottom, 0.02);
+  }
+  if (L.boots) S.limb([0, y(0.1), 0], [0, y(0.4), 0], 0.066, 0.07, L.shoes, 0.015, 0.01);
+  // round, chunky shoes with a pale sole
+  S.ellipsoid([0.04, y(0.058), 0], [0.1, 0.058, 0.06], L.shoes, 0.03, 0.01);
+  S.ellipsoid([0.095, y(0.048), 0], [0.06, 0.048, 0.058], L.shoes, 0.03, 0.01);
+  S.ellipsoid([0.045, y(0.02), 0], [0.118, 0.024, 0.066], L.sole, 0.01, 0.014);
+  return S.build(0.012 * k);
+}
+
+function armOf(L: Look, k = 1) {
   const S = new Sculpt();
   const a = L.slim < 0.9 ? 0.86 : L.child ? 1.1 : 1;
   const fore = L.sleeve === 'short' ? L.skin : L.top;
@@ -272,10 +277,10 @@ function armOf(L: Look) {
   S.ellipsoid([0.07, -0.55, 0], [0.04 * a, 0.052, 0.03 * a], L.skin, 0.03, 0.006);
   S.ellipsoid([0.078, -0.595, 0], [0.036 * a, 0.036, 0.028 * a], L.skin, 0.03, 0.006);
   S.limb([0.095, -0.525, 0], [0.118, -0.565, 0], 0.016 * a, 0.013 * a, L.skin, 0.015, 0.006);
-  return S.build(0.011);
+  return S.build(0.011 * k);
 }
 
-function headOf(L: Look) {
+function headOf(L: Look, detail = 1) {
   const S = new Sculpt();
   const k = L.child ? 1.08 : 1; // round, chubby cheeks for children
   S.ellipsoid([-0.008, 0.022, 0], [0.098, 0.104, 0.09], L.skin, 0);
@@ -323,7 +328,7 @@ function headOf(L: Look) {
     for (const s of [1, -1]) S.ellipsoid([0.0, -0.03, 0.075 * s], [0.03, 0.05, 0.02], L.beard, 0.02, 0.005);
   }
   if (L.moustache) for (const s of [1, -1]) S.ellipsoid([0.093, -0.043, 0.017 * s], [0.016, 0.012, 0.025], L.moustache, 0.012, 0.006);
-  const head = S.build(0.0055);
+  const head = S.build(0.0055 * detail);
 
   // the face: big glossy eyes, brows and a smile, placed on the sculpted surface
   const f: Feature[] = [];
@@ -366,7 +371,9 @@ function sculptedOf(type: FriendType) {
   if (!s) {
     const L = LOOKS[type];
     const { head, feats } = headOf(L);
-    s = { body: bodyOf(L), arm: armOf(L), head, feats };
+    // a rougher copy for people further than a few metres away, with about a sixth of the triangles
+    const far = { body: bodyOf(L, 2.4), leg: legOf(L, 2.4), arm: armOf(L, 2.2), head: headOf(L, 2.4).head };
+    s = { body: bodyOf(L), leg: legOf(L), arm: armOf(L), head, feats, far };
     sculpted.set(type, s);
   }
   return s;
@@ -383,7 +390,11 @@ export interface Person {
   body: THREE.Group; // breathes
   head: THREE.Group; // looks around
   arms: THREE.Group[];
+  legs: THREE.Group[]; // swing when walking
   eyes: THREE.Group; // blinks
+  detail: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[];
+  face: THREE.Object3D[]; // eyes, brows, mouth: hidden far away
+  near: boolean;
 }
 
 function clay(geo: THREE.BufferGeometry, parent: THREE.Object3D) {
@@ -393,6 +404,14 @@ function clay(geo: THREE.BufferGeometry, parent: THREE.Object3D) {
   return m;
 }
 
+// Swap between the fine and the rough model.
+export function setNear(p: Person, near: boolean) {
+  if (p.near === near) return;
+  p.near = near;
+  for (const d of p.detail) d.mesh.geometry = near ? d.near : d.far;
+  for (const f of p.face) f.visible = near;
+}
+
 // A person about 1.75 m tall, facing +x.
 export function makePerson(type: FriendType): Person {
   const L = LOOKS[type];
@@ -400,8 +419,22 @@ export function makePerson(type: FriendType): Person {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  clay(S.body, body);
+  const detail: Person['detail'] = [];
+  const fine = (key: keyof Parts, parent: THREE.Object3D) => {
+    const m = clay(S[key], parent);
+    detail.push({ mesh: m, near: S[key], far: S.far[key] });
+    return m;
+  };
+  fine('body', body);
   const hx = -(L.hunch ?? 0);
+  const legs: THREE.Group[] = [];
+  for (const sgn of [1, -1]) {
+    const hip = new THREE.Group();
+    hip.position.set(0, HIP, 0.085 * L.slim * sgn * (L.skirt ? 0.85 : 0.95));
+    root.add(hip);
+    fine('leg', hip);
+    legs.push(hip);
+  }
 
   // arms hang from the shoulders and can swing
   const arms: THREE.Group[] = [];
@@ -410,7 +443,7 @@ export function makePerson(type: FriendType): Person {
     sh.position.set(hx, 1.39, 0.178 * sgn * L.slim);
     sh.rotation.x = -0.12 * sgn;
     body.add(sh);
-    clay(S.arm, sh);
+    fine('arm', sh);
     arms.push(sh);
     if (sgn > 0 && L.tote) {
       part(BOX, L.tote, -0.03, -0.4, 0.075, 0.24, 0.26, 0.04, sh);
@@ -441,12 +474,14 @@ export function makePerson(type: FriendType): Person {
   const face = new THREE.Group();
   face.position.y = 0.108;
   head.add(face);
-  clay(S.head, face);
+  fine('head', face);
   const eyes = new THREE.Group();
   face.add(eyes);
+  const feats: THREE.Object3D[] = [eyes];
   for (const f of S.feats) {
     const m = part(f.geo, f.color, f.x, f.y, f.z, f.sx, f.sy, f.sz, f.eye ? eyes : face, f.rx ?? 0, f.ry ?? 0, f.rz ?? 0);
     m.castShadow = false;
+    if (!f.eye) feats.push(m);
   }
   eyes.position.y = 0.012;
   for (const c of eyes.children) c.position.y -= 0.012; // blink around the eyes' middle
@@ -463,7 +498,18 @@ export function makePerson(type: FriendType): Person {
   root.add(marker);
   shadow(root, 0.75, 0.75);
   root.scale.setScalar(L.scale);
-  return { root, marker, body, head, arms, eyes };
+  return { root, marker, body, head, arms, legs, eyes, detail, face: feats, near: true };
+}
+
+// Walking: legs and arms swing in turn, the body bobs. `amount` 0..1 blends in from standing.
+export function walk(p: Person, phase: number, amount: number) {
+  const s = Math.sin(phase);
+  p.legs[0].rotation.z = s * 0.45 * amount;
+  p.legs[1].rotation.z = -s * 0.45 * amount;
+  p.arms[0].rotation.z = -s * 0.35 * amount;
+  p.arms[1].rotation.z = s * 0.35 * amount;
+  p.body.position.y = Math.abs(Math.cos(phase)) * 0.035 * amount;
+  p.body.rotation.x = s * 0.03 * amount;
 }
 
 // Standing still: breathing, a little weight shift, small hand movements and blinking.
@@ -474,6 +520,8 @@ export function idle(p: Person, t: number, talking: boolean) {
   p.head.rotation.y = Math.sin(t * 0.37) * 0.14;
   p.arms[0].rotation.z = talking ? 0.55 + Math.sin(t * 3) * 0.3 : Math.sin(t * 1.1) * 0.05;
   p.arms[1].rotation.z = talking ? 0.15 + Math.sin(t * 2.3 + 1) * 0.1 : Math.sin(t * 1.3 + 1) * 0.05;
+  for (const l of p.legs) l.rotation.z *= 0.8;
+  p.body.position.y *= 0.8;
   const blink = (t * 0.73) % 3.6;
   p.eyes.scale.y = blink < 0.13 ? 0.12 : 1;
 }
@@ -498,6 +546,50 @@ export function makeFish() {
   ring.position.y = 0.04;
   root.add(ring);
   return { root, fish, ring };
+}
+
+// What the neighbours send the cat for: a loaf, a folded newspaper, a simit. About 30 cm long.
+export function makeErrand(kind: 'ekmek' | 'gazete' | 'simit') {
+  const root = new THREE.Group();
+  if (kind === 'ekmek') {
+    part(SPHERE, '#a9602c', 0, 0.07, 0, 0.17, 0.07, 0.075, root);
+    for (const x of [-0.08, 0, 0.08]) part(SPHERE, '#f0c88a', x, 0.125, 0, 0.03, 0.012, 0.05, root, 0, 0, 0.5);
+  } else if (kind === 'gazete') {
+    part(BOX, '#ece8de', 0, 0.025, 0, 0.3, 0.05, 0.2, root);
+    part(BOX, '#3c3a38', -0.04, 0.052, 0, 0.17, 0.004, 0.025, root);
+    for (const z of [-0.06, 0.05]) part(BOX, '#9a968e', 0.03, 0.052, z, 0.2, 0.004, 0.012, root);
+  } else {
+    part(TORUS, '#c98a3e', 0, 0.04, 0, 0.11, 0.11, 0.11, root, Math.PI / 2, 0, 0);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 0.7;
+      part(SPHERE, '#f1e2bd', Math.cos(a) * 0.11, 0.075, Math.sin(a) * 0.11, 0.008, 0.006, 0.008, root);
+    }
+  }
+  shadow(root, 0.45, 0.3);
+  return root;
+}
+
+// A wicker basket on a rope, about 40 cm across, its bottom at the origin.
+export function makeBasket() {
+  const root = new THREE.Group();
+  part(new THREE.CylinderGeometry(1, 0.8, 1, 14, 1), '#b8894f', 0, 0.13, 0, 0.21, 0.26, 0.21, root);
+  part(CYL, '#7d5a32', 0, 0.255, 0, 0.19, 0.01, 0.19, root);
+  for (const y of [0.06, 0.13, 0.2]) part(TORUS, '#946a3a', 0, y, 0, 0.2 - (0.2 - y) * 0.15, 0.2 - (0.2 - y) * 0.15, 0.05, root, Math.PI / 2, 0, 0);
+  part(new THREE.TorusGeometry(1, 0.05, 6, 16, Math.PI), '#7d5a32', 0, 0.26, 0, 0.2, 0.22, 0.2, root);
+  return root;
+}
+
+// A little food bowl a neighbour puts down for the cat.
+export function makeBowl() {
+  const root = new THREE.Group();
+  part(new THREE.CylinderGeometry(1, 0.75, 1, 16), '#d9573f', 0, 0.045, 0, 0.16, 0.09, 0.16, root);
+  part(CYL, '#8a5a34', 0, 0.088, 0, 0.13, 0.01, 0.13, root);
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, r = 0.03 + (i % 3) * 0.03;
+    part(SPHERE, i % 2 ? '#a46a3c' : '#c08850', Math.cos(a) * r, 0.1, Math.sin(a) * r, 0.025, 0.02, 0.025, root);
+  }
+  shadow(root, 0.4, 0.4);
+  return root;
 }
 
 export function makeNest() {
