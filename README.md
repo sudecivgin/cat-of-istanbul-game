@@ -14,15 +14,15 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 
 | Fethiye Camii | Hikâye | Kartpostal | Duvarın üstünde |
 |---|---|---|---|
-| <img src="docs/screenshots/3d-3-fethiye.png" width="190" alt="Çatıdan Fethiye Camii"> | <img src="docs/screenshots/3d-4-hikaye.png" width="190" alt="Melek Teyze ile konuşma"> | <img src="docs/screenshots/3d-5-kartpostal.png" width="190" alt="Balat kartpostalı"> | <img src="docs/screenshots/3d-6-duvar.png" width="190" alt="Duvara çıkmış kedi"> |
+| <img src="docs/screenshots/3d-3-fethiye.png" width="190" alt="Çatıdan Fethiye Camii"> | <img src="docs/screenshots/3d-4-hikaye.png" width="190" alt="Melek Abla ile konuşma"> | <img src="docs/screenshots/3d-5-kartpostal.png" width="190" alt="Balat kartpostalı"> | <img src="docs/screenshots/3d-6-duvar.png" width="190" alt="Duvara çıkmış kedi"> |
 
 | Sarmaşığa tırmanma | Çatıda | Çatıdan çatıya | Harita |
 |---|---|---|---|
 | <img src="docs/screenshots/3d-17-sarmasik.png" width="190" alt="Duvardaki sarmaşığa tırmanan kedi"> | <img src="docs/screenshots/3d-18-cati.png" width="190" alt="Kiremit çatıda kedi ve çatıdaki balık"> | <img src="docs/screenshots/3d-19-zipla.png" width="190" alt="Çatıdan çatıya zıplayan kedi"> | <img src="docs/screenshots/3d-7-harita.png" width="190" alt="Yukarıdan Balat haritası"> |
 
-| Mama veren abla | Kovalayan çocuk | Sepet sarkıtan teyze | Ağzında ekmek |
+| Mama veren abla | Sevmeye koşan abla | Sepet sarkıtan komşu | Ağzında ekmek |
 |---|---|---|---|
-| <img src="docs/screenshots/3d-20-mama.png" width="190" alt="Kediye mama vermeye gelen abla"> | <img src="docs/screenshots/3d-21-cocuk.png" width="190" alt="Kedinin peşinden koşan çocuk"> | <img src="docs/screenshots/3d-22-sepet.png" width="190" alt="Pencereden sepet sarkıtan teyze"> | <img src="docs/screenshots/3d-23-ekmek.png" width="190" alt="Ağzında ekmekle sepete giden kedi"> |
+| <img src="docs/screenshots/3d-20-mama.png" width="190" alt="Kediye mama vermeye gelen abla"> | <img src="docs/screenshots/3d-21-sevgi.png" width="190" alt="Kediyi sevmek için peşinden koşan abla"> | <img src="docs/screenshots/3d-22-sepet.png" width="190" alt="Pencereden sepet sarkıtan komşu"> | <img src="docs/screenshots/3d-23-ekmek.png" width="190" alt="Ağzında ekmekle sepete giden kedi"> |
 
 | Mahalleli | Arabalar |
 |---|---|
@@ -37,7 +37,7 @@ Gerçek İstanbul semtlerinde sokak kedisi olarak gezdiğin, OpenStreetMap veris
 | **Cepheler** | Cumba, demir balkon, saksı, klima, dükkân tentesi, çamaşır ipi, elektrik kablosu |
 | **Boğaz** | Dalgalanan su, köpük izi bırakan gemiler ve vapurlar, kıyı şeridi, binlerce ağaç, gölgeler |
 | **Simge yapılar** | Dokulu Galata Kulesi ve Kız Kulesi; kubbeli, minareli camiler |
-| **Mahalleli** | Yumuşak hatlı, gerçek oranlı karakterler; sokaklarda yürür, kediye tepki verir, konuşma baloncuklarıyla konuşur |
+| **Mahalleli** | İskeletli, hazır animasyonlu karakterler (yürüme, konuşma, eğilip mama bırakma); saç, sakal, kıyafet ve ayakkabılar kişiye göre; kediye "pisi" diye seslenir |
 | **Kedi** | Zıplar, tırmanır, çatıda koşar; durunca oturur, patisini yalar, yatar |
 | **Ses** | Kodla üretilen efektler, dalga ve martı sesi, hicaz makamında ud ve def |
 
@@ -73,10 +73,10 @@ Yakındaki tırmanma yerini küçük bir ok gösterir. Kasalar, alçak duvarlar,
 
 | Mahalleli | Kediyi görünce |
 |---|---|
-| Teyze, abla, amca | Çoğu "Pisi pisi!" deyip mama kabı bırakır: puan ve koşma gücü |
+| Teyze, abla, amca | Çoğu "Pisi pisi!" deyip eğilir, mama kabı bırakır: puan ve koşma gücü |
 | Simitçi, balıkçı | Bazıları "Pişt!" diye tezgâhtan kovar |
-| Çocuk | "Kedi!" diye peşinden koşar; yakalarsa sever, istersen kaç |
-| Pencerede teyze | Sepet sarkıtıp bir şey ister; götürünce sepeti çeker, aşağı mama atar |
+| Kedisever abla | "Dur, bir seveyim!" diye peşinden koşar; yakalarsa sever, istersen kaç |
+| Penceredeki komşu | Balkondan sepet sarkıtıp bir şey ister; götürünce sepeti çeker, aşağı mama atar |
 
 Uzaktaki kişiler sade, yakındakiler ayrıntılı modelle çizilir; telefon yorulmaz.
 
@@ -99,18 +99,18 @@ Puan, süre ve hasarsız bitirme ile 1–3 yıldız; tecrübe puanıyla rütbe a
 
 ## Hikâye: Balat — "Fındık nerede?"
 
-Melek Teyze'nin yavrusu Fındık kaybolmuştur:
+Melek Abla'nın yavrusu Fındık kaybolmuştur:
 
 ```mermaid
 %%{init: {'themeVariables': {'fontSize': '10px'}, 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 3, 'diagramPadding': 4, 'wrappingWidth': 120}}}%%
 flowchart TB
   subgraph y1 ["1. Yarı: ipuçları"]
     direction LR
-    A["Renkli Merdivenler<br/>Melek Teyze"] --> B["Kırmızı Mektep<br/>Niko"] --> C["Ahrida Sinagogu<br/>kırmızı kurdele"] --> D["Demir Kilise<br/>uyuyan köpek"]
+    A["Renkli Merdivenler<br/>Melek Abla"] --> B["Kırmızı Mektep<br/>Eleni Öğretmen"] --> C["Ahrida Sinagogu<br/>kırmızı kurdele"] --> D["Demir Kilise<br/>uyuyan köpek"]
   end
   subgraph y2 ["2. Yarı: Fındık"]
     direction LR
-    E["Fener İskelesi<br/>Rıza Reis'in 3 balığı"] --> F["Rıhtım<br/>Fındık'ı bul"] --> G["Melek Teyze'ye<br/>götür"] --> H["Bilgi yarışması<br/>ve yıldızlar"]
+    E["Fener İskelesi<br/>Rıza Reis'in 3 balığı"] --> F["Rıhtım<br/>Fındık'ı bul"] --> G["Melek Abla'ya<br/>götür"] --> H["Bilgi yarışması<br/>ve yıldızlar"]
   end
   y1 --> y2
 ```
@@ -170,12 +170,12 @@ flowchart LR
 | Yer | İçindekiler |
 |---|---|
 | `src/game/` | Oyun mantığı: `engine` (kurallar), `world` (harita, yükseklik), `roofs` (çatılar, borular), `furniture` (sokak eşyaları), `story` (hikâye, kartpostallar), `levels` (semtler, kediler); `scene`, `render`, `sprites` eski 2D çizim |
-| `src/three/` | 3D çizim: `city` (semt), `far` (çevredeki şehir, Boğaz), `streetlife` (cepheler), `landmarks` (kuleler), `props` (kedi, insanlar, araçlar), `sculpt` (yumuşak hatlı modeller), `textures`, `stage` (kamera, ışık) |
+| `src/three/` | 3D çizim: `city` (semt), `far` (çevredeki şehir, Boğaz), `streetlife` (cepheler), `landmarks` (kuleler), `props` (kedi, araçlar, eşyalar), `people` (iskeletli mahalleli: görünüş, kıyafet, animasyon), `textures`, `stage` (kamera, ışık) |
 | `App.tsx`, `src/screens/` | Ekranlar arası geçiş ve ilerleme kaydı; ana ekran, semtler, 3D oyun, İstanbul Defteri |
 | `src/sound.ts` | Efektler, ortam sesi, müzik |
-| `tools/` | Veri ve ses üretimi: `osm2game`, `elevation`, `region`, `sounds` |
+| `tools/` | Veri ve ses üretimi: `osm2game`, `elevation`, `region`, `sounds`; `people2game` (karakter paketlerini oyuna çevirir) |
 | `data/osm/` | OpenStreetMap'ten indirilen ham veriler |
-| `assets/` | Oyun haritaları ve sesler |
+| `assets/` | Oyun haritaları, sesler; `people/` karakter gövdeleri, saçlar ve animasyonlar |
 
 ## Harita verisini yeniden üretme
 
@@ -194,5 +194,7 @@ Yükseklik verisi internetten (AWS Terrain Tiles) indirilir ve `~/.cache/cat-of-
 Harita verisi © [OpenStreetMap katkıda bulunanlar](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/) lisansı altında.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [ODbL](https://opendatacommons.org/licenses/odbl/).
+
+Karakterler / Characters: [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) ve [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html) — Quaternius, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Kıyafetler, ayakkabılar ve eşyalar oyun içinde eklenir.
 
 Yükseklik verisi / Elevation data: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, AWS Open Data); kaynakları ve atıfları [burada](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).

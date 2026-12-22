@@ -9,6 +9,7 @@ import { mulberry } from '../game/iso';
 import { buildCity, City } from './city';
 import { materials } from './materials';
 import * as P from './props';
+import * as H from './people';
 
 // Everything on screen in the 3D view: sky, light, the town, the moving things and the camera.
 
@@ -84,13 +85,13 @@ export class Stage {
   private cat!: P.Animal;
   private dogs: { a: P.Animal; px: number; py: number; h: number; alert: THREE.Mesh }[] = [];
   private kittens: { a: P.Animal; px: number; py: number; h: number }[] = [];
-  private friends: (P.Person & { h: number })[] = [];
+  private friends: (H.Person & { h: number })[] = [];
   private fish: ReturnType<typeof P.makeFish>[] = [];
   private cars: THREE.Group[] = [];
-  private npcs: (P.Person & { h: number })[] = [];
-  private walkers: (P.Person & { k: number; h: number })[] = [];
+  private npcs: (H.Person & { h: number })[] = [];
+  private walkers: (H.Person & { h: number; st: string })[] = [];
   private treats: THREE.Group[] = [];
-  private baskets: { basket: THREE.Group; rope: THREE.Mesh; item: THREE.Group; mark: THREE.Object3D; who: P.Person; top: number }[] = [];
+  private baskets: { basket: THREE.Group; rope: THREE.Mesh; item: THREE.Group; mark: THREE.Object3D; who: H.Person; top: number }[] = [];
   private mouth: THREE.Group | null = null; // what the cat is carrying
   private ribbon: THREE.Group | null = null;
   private nest: THREE.Group | null = null;
@@ -193,10 +194,10 @@ export class Stage {
       return { a, px: k.x, py: k.y, h: Math.random() * 6 };
     });
     this.friends = g.friends.map((f) => {
-      const p = P.makePerson(f.type);
+      const p = H.makePerson(f.type);
       add(p.root);
       p.root.position.set(f.x, this.gnd(f.x, f.y), f.y);
-      return { ...p, h: Math.random() * 6 };
+      return Object.assign(p, { h: Math.random() * 6 });
     });
     this.fish = g.fish.map((f) => {
       const o = P.makeFish();
@@ -212,11 +213,12 @@ export class Stage {
       o.rotation.y = -Math.atan2(p.ay, p.ax);
     }
     this.walkers = g.walkers.map((w) => {
-      const p = P.makePerson(w.type);
+      const p = H.makePerson(w.type);
       add(p.root);
       p.marker.visible = false;
-      P.setNear(p, false);
-      return { ...p, k: 0, h: w.heading };
+      H.setNear(p, false);
+      if (w.mood === 'shoo') p.talkMove = 'Idle_No_Loop';
+      return Object.assign(p, { h: w.heading, st: w.st as string });
     });
     this.treats = [];
     // windows with a neighbour leaning out and a basket on a rope
@@ -253,10 +255,11 @@ export class Stage {
         }
       }
       add(win);
-      const who = P.makePerson(b.who);
-      for (const l of who.legs) l.visible = false;
+      const who = H.makePerson(b.who);
+      who.idleMove = 'Idle_Rail_Loop';
+      who.talkMove = 'Idle_Rail_Call';
       who.marker.visible = false;
-      who.root.position.copy(at(0.2, sill - 1.18));
+      who.root.position.copy(at(0.2, sill - 0.95)); // hands on the rail, feet hidden behind the balcony
       who.root.rotation.y = ry;
       add(who.root);
       const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 5), P.lambert('#cdb48a'));
@@ -273,11 +276,11 @@ export class Stage {
     });
     this.mouth = null;
     this.npcs = (g.story?.npcs ?? []).map((n) => {
-      const p = P.makePerson(n.type);
+      const p = H.makePerson(n.type);
       add(p.root);
       p.root.position.set(n.x, this.gnd(n.x, n.y), n.y);
       (p.marker as THREE.Mesh).material = P.lambert('#ffd36e', '#8a5a10');
-      return { ...p, h: Math.random() * 6 };
+      return Object.assign(p, { h: Math.random() * 6 });
     });
     this.ribbon = null;
     if (g.story?.ribbon) {
@@ -395,10 +398,10 @@ export class Stage {
   debugLineup() {
     const g = this.game;
     if (!g) return;
-    const types = ['teyze', 'abla', 'cocuk', 'simitci', 'balikci', 'amca'] as const;
+    const types = ['teyze', 'abla', 'simitci', 'balikci', 'amca'] as const;
     const fx = Math.cos(this.cam.yaw), fz = Math.sin(this.cam.yaw);
     types.forEach((t, i) => {
-      const p = P.makePerson(t);
+      const p = H.makePerson(t);
       const side = (i - 2.5) * 0.75;
       const px = g.cat.x + fx * 3 - fz * side, pz = g.cat.y + fz * 3 + fx * side;
       p.root.position.set(px, this.gnd(px, pz), pz);
@@ -520,7 +523,7 @@ export class Stage {
         o.h += dh * Math.min(1, dt * 3);
       }
       o.root.rotation.y = -o.h;
-      P.idle(o, t + i * 1.7, f.prog > 0 && !f.done);
+      H.drive(o, dt, 0, f.prog > 0 && !f.done);
       o.marker.visible = !f.done;
       o.marker.position.y = 2.15 + Math.sin(t * 3 + i) * 0.08;
       o.marker.rotation.y = t * 2;
@@ -549,15 +552,19 @@ export class Stage {
       const far = Math.hypot(w.x - cam.x, w.y - cam.z);
       o.root.visible = far < 140;
       if (!o.root.visible) return;
-      P.setNear(o, far < 16);
+      H.setNear(o, far < 25);
       o.root.position.set(w.x, this.gnd(w.x, w.y), w.y);
       let dh = w.heading - o.h;
       dh = Math.atan2(Math.sin(dh), Math.cos(dh));
       o.h += dh * Math.min(1, dt * 8);
       o.root.rotation.y = -o.h;
-      o.k += ((w.moving ? 1 : 0) - o.k) * Math.min(1, dt * 6);
-      if (o.k > 0.02) P.walk(o, w.phase, o.k);
-      if (o.k < 0.98) P.idle(o, t + i * 1.3, w.st === 'watch' || w.st === 'feed' || w.st === 'shoo');
+      if (w.st !== o.st) {
+        if (w.st === 'feed') H.gesture(o, 'PickUp_Table'); // bends down to leave the bowl
+        if (o.st === 'chase' && w.done) H.gesture(o, 'Yes');
+        o.st = w.st;
+      }
+      const speed = !w.moving ? 0 : w.st === 'chase' ? 3.6 : w.st === 'back' ? 1.6 : w.speed;
+      H.drive(o, dt, speed, w.st === 'watch' || w.st === 'shoo');
     });
     while (this.treats.length < g.treats.length) {
       const b = P.makeBowl();
@@ -587,8 +594,8 @@ export class Stage {
       const mx = b.st === 'carried' ? b.x : b.item.x, my = b.st === 'carried' ? b.y : b.item.y;
       o.mark.position.set(mx, (b.st === 'carried' ? y + 0.75 : this.gnd(mx, my) + 0.85) + Math.sin(t * 3) * 0.08, my);
       o.mark.rotation.y = t * 2;
-      P.setNear(o.who, Math.hypot(b.x - cam.x, b.y - cam.z) < 18);
-      P.idle(o.who, t + i * 1.9, b.st === 'asked' || (b.st === 'done' && b.t < 3));
+      H.setNear(o.who, Math.hypot(b.x - cam.x, b.y - cam.z) < 25);
+      H.drive(o.who, dt, 0, b.st === 'asked' || (b.st === 'done' && b.t < 3));
     });
     // the errand in the cat's mouth
     if (c.carry >= 0 && !this.mouth) {
@@ -614,8 +621,8 @@ export class Stage {
         o.h += dh * Math.min(1, dt * 3);
       }
       o.root.rotation.y = -o.h;
-      P.setNear(o, Math.hypot(n.x - cam.x, n.y - cam.z) < 16);
-      P.idle(o, t + i * 2.3, Math.hypot(c.x - n.x, c.y - n.y) < 4);
+      H.setNear(o, Math.hypot(n.x - cam.x, n.y - cam.z) < 25);
+      H.drive(o, dt, 0, Math.hypot(c.x - n.x, c.y - n.y) < 4);
       o.marker.visible = !!step && (step.kind === 'talk' || step.kind === 'deliver') && step.npc?.name === n.name;
       o.marker.position.y = 2.15 + Math.sin(t * 3 + i) * 0.08;
       o.marker.rotation.y = t * 2;

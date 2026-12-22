@@ -113,32 +113,32 @@ export const QUESTIONS: Record<string, Question> = {
   fethiye: { card: 'fethiye', q: 'Fethiye Camii Bizans döneminde neydi?', right: 'Bir manastır kilisesi', wrong: ['Bir saray', 'Bir hamam'] },
 };
 
-const MELEK: Npc = { name: 'Melek Teyze', type: 'teyze' };
-const NIKO: Npc = { name: 'Niko', type: 'cocuk' };
+const MELEK: Npc = { name: 'Melek Abla', type: 'teyze' };
+const ELENI: Npc = { name: 'Eleni Öğretmen', type: 'abla' };
 const RIZA: Npc = { name: 'Rıza Reis', type: 'balikci' };
 
 export const STORIES: Record<string, StoryDef> = {
   balat: {
     title: 'Fındık nerede?',
-    premise: "Melek Teyze'nin yavrusu Fındık sabahtan beri kayıp. İpuçlarını takip et, Balat'ı baştan sona dolaş ve Fındık'ı evine götür.",
+    premise: "Melek Abla'nın yavrusu Fındık sabahtan beri kayıp. İpuçlarını takip et, Balat'ı baştan sona dolaş ve Fındık'ı evine götür.",
     kitten: 'Fındık',
     steps: [
       {
         kind: 'talk', place: 'start', npc: MELEK,
-        goal: "Melek Teyze'yle konuş", hint: 'Merdivenlerin dibinde seni bekliyor.',
+        goal: "Melek Abla'yla konuş", hint: 'Merdivenlerin dibinde seni bekliyor.',
         say: [
-          { who: 'Melek Teyze', text: "Ah pisicik, iyi ki geldin! Fındık'ım sabahtan beri yok." },
-          { who: 'Melek Teyze', text: 'Turuncu, minicik bir yavru. Boynunda kırmızı bir kurdele var.' },
-          { who: 'Melek Teyze', text: 'En son yokuşun tepesindeki kırmızı okulun oralardaydı. Bir bakar mısın?' },
+          { who: 'Melek Abla', text: "Ah pisicik, iyi ki geldin! Fındık'ım sabahtan beri yok." },
+          { who: 'Melek Abla', text: 'Turuncu, minicik bir yavru. Boynunda kırmızı bir kurdele var.' },
+          { who: 'Melek Abla', text: 'En son yokuşun tepesindeki kırmızı okulun oralardaydı. Bir bakar mısın?' },
         ],
         card: 'balat',
       },
       {
-        kind: 'talk', place: 'Fener Rum Lisesi', npc: NIKO,
+        kind: 'talk', place: 'Fener Rum Lisesi', npc: ELENI,
         goal: "Kırmızı Mektep'e çık", hint: 'Yokuşun tepesinde, tuğlaları kırmızı bir okul.',
         say: [
-          { who: 'Niko', text: 'Turuncu bir yavru mu? Teneffüste gördüm, kuşları kovalıyordu!' },
-          { who: 'Niko', text: "Batıya, Ahrida Sinagogu'na doğru koştu. Sokakları takip et, kaybolma!" },
+          { who: 'Eleni Öğretmen', text: 'Aaa, pisi! Sen de mi turuncu yavruyu arıyorsun? Teneffüste bahçede gördüm, kuşları kovalıyordu.' },
+          { who: 'Eleni Öğretmen', text: "Batıya, Ahrida Sinagogu'na doğru koştu. Hadi pisi, sokakları takip et, kaybolma!" },
         ],
         card: 'kirmizi-mektep',
       },
@@ -161,8 +161,8 @@ export const STORIES: Record<string, StoryDef> = {
         kind: 'talk', place: 'Fener İskelesi', npc: RIZA,
         goal: "Fener İskelesi'ne git", hint: 'Doğuda, vapurların yanaştığı iskele.',
         say: [
-          { who: 'Rıza Reis', text: 'Turuncu yavru mu? Gördüm gördüm… ama önce senden bir iyilik isteyeceğim.' },
-          { who: 'Rıza Reis', text: 'Martılar kovamı devirdi, balıklar iskelenin çevresine saçıldı. Üçünü bana getirirsen anlatırım.' },
+          { who: 'Rıza Reis', text: 'Gel bakalım minnoş. Turuncu yavru mu? Gördüm gördüm… ama bedava değil.' },
+          { who: 'Rıza Reis', text: 'Martılar kovamı devirdi, balıklar iskeleye saçıldı. Sen kedisin, balık bulmak senin işin: üçünü getir, anlatayım.' },
         ],
         card: 'halic',
       },
@@ -183,15 +183,15 @@ export const STORIES: Record<string, StoryDef> = {
         goal: "Fındık'ı bul", hint: 'Rıhtımda, halatların arasında.',
         say: [
           { who: 'Fındık', text: 'Miyav!' },
-          { who: '', text: "Fındık peşine takıldı. Onu Melek Teyze'ye götür; arabalara dikkat!" },
+          { who: '', text: "Fındık peşine takıldı. Onu Melek Abla'ya götür; arabalara dikkat!" },
         ],
       },
       {
         kind: 'deliver', place: 'start', npc: MELEK, points: 200,
-        goal: "Fındık'ı Melek Teyze'ye götür", hint: 'Renkli Merdivenler, geldiğin yoldan geri.',
+        goal: "Fındık'ı Melek Abla'ya götür", hint: 'Renkli Merdivenler, geldiğin yoldan geri.',
         say: [
-          { who: 'Melek Teyze', text: "Fındık'ım! Kuzum benim, nerelerdeydin?" },
-          { who: 'Melek Teyze', text: "Bütün Balat'ı dolaştın benim için. Gel bakalım, sana sütlü ekmek var." },
+          { who: 'Melek Abla', text: "Fındık'ım! Kuzum benim, nerelerdeydin?" },
+          { who: 'Melek Abla', text: "Bütün Balat'ı dolaştın onun için. Gel bakalım pisi, sana sütlü ekmek var." },
         ],
       },
     ],

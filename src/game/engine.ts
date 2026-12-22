@@ -15,13 +15,12 @@ export interface Input { dx: number; dy: number; sprint: boolean; world?: boolea
 // (centre, unit direction along its length, half length, half width) and the height of its top.
 export interface Perch { x: number; y: number; ax: number; ay: number; hl: number; hw: number; h: number; kind: 'crates' | 'stack' | 'wall' | 'bench' | 'bin' | 'car' }
 
-export type FriendType = 'teyze' | 'abla' | 'simitci' | 'balikci' | 'amca' | 'cocuk';
+export type FriendType = 'teyze' | 'abla' | 'simitci' | 'balikci' | 'amca';
 const LINES: Record<FriendType, string[]> = {
   teyze: ['Pisi pisi, gel kuzum!', 'Aman ne tatlı şey bu!'],
   simitci: ['Al bakalım, simit kırıntısı!', 'Taze simit kokusu geldi mi?'],
   balikci: ['Bugün hamsi bol, ye ye!', 'Sana da bir istavrit!'],
   amca: ['Bizim mahallenin kedisi bu!', 'Gel bakalım aslan parçası.'],
-  cocuk: ['Anne bak, kedi!', 'Pati ver, pati!'],
   abla: ['Ay çok tatlısın! Bir fotoğraf çekebilir miyim?', 'Gel bakalım, mama var çantamda.'],
 };
 
@@ -46,7 +45,7 @@ export interface Dog {
 // lane: sideways offset from the road's centre line, along (-hy, hx) of the car's heading
 export interface Car { road: number; s: number; dir: number; speed: number; color: string; x: number; y: number; hx: number; hy: number; lane: number }
 // Townspeople out on the streets. Some feed a cat, some shoo it away, children run after it.
-export type Mood = 'feeder' | 'shoo' | 'kid' | 'plain';
+export type Mood = 'feeder' | 'shoo' | 'fan' | 'plain';
 export interface Walker {
   x: number; y: number; type: FriendType; mood: Mood;
   road: number; s: number; dir: number; side: number; speed: number;
@@ -171,7 +170,7 @@ export function createGame(level: LevelDef, rank: number, skinId: string): Game 
     return d > lo && d < hi;
   };
 
-  const types: FriendType[] = ['abla', 'teyze', 'simitci', 'balikci', 'amca', 'cocuk', 'abla'];
+  const types: FriendType[] = ['abla', 'teyze', 'simitci', 'balikci', 'amca', 'abla'];
   const friends: Friend[] = Array.from({ length: level.friend }, (_, i) => {
     const s = take(i === 0 ? near(20, 70) : undefined, 30);
     return { x: s.x, y: s.y, type: types[Math.floor(rnd() * types.length)], prog: 0, done: false, face: rnd() < 0.5 ? 1 : -1 };
@@ -499,7 +498,7 @@ export function update(g: Game, dt: number, input: Input) {
           c.z = floor;
           c.vz = 0;
           c.grounded = true;
-          if (c.peak - floor > 3.5 && !g.toast) toast(g, 'Kedi gibi, dört ayak üstüne!', 1.4);
+          if (c.peak - floor > 3.5 && !g.toast) toast(g, 'Dört ayak üstüne düştün, tam bir kedi gibi!', 1.4);
           else if (floor > 0.9 && floor < 2 && !g.toast) toast(g, 'Yukarıdasın, köpekler yetişemez.', 1.6);
           c.peak = floor;
         }
@@ -907,7 +906,7 @@ export function wander(g: Game) {
 const WALK_LINES: Record<Mood, string[]> = {
   feeder: ['Pisi pisi! Gel bakalım.', 'Aman ne güzel kedi! Bekle, mama var.', 'Acıkmışsın sen, gel kuzum.'],
   shoo: ['Pişt! Hadi git bakalım!', 'Kışt! Tezgâha yaklaşma!', 'Hoşt! Bugün balık yok sana!'],
-  kid: ['Kedi! Kedi! Gel buraya!', 'Bekle pisi, seveceğim!', 'Anne bak, kedi kaçıyor!'],
+  fan: ['Pisi! Dur, bir seveyim!', 'Bekle pisi, bir fotoğrafını çekeyim!', 'Ay kaçma, seveceğim seni!'],
   plain: ['Günaydın pisi.', 'Ooo, mahallenin kedisi!', 'Selam minnoş.'],
 };
 const pickLine = (m: Mood) => WALK_LINES[m][Math.floor(Math.random() * WALK_LINES[m].length)];
@@ -929,7 +928,7 @@ function placeWalkers(world: World, seed: number, centres: number[][], ok: (s: S
     const j = Math.floor(rnd() * (i + 1));
     [roads[i], roads[j]] = [roads[j], roads[i]];
   }
-  const types: FriendType[] = ['teyze', 'abla', 'amca', 'simitci', 'balikci', 'cocuk', 'cocuk', 'abla', 'teyze'];
+  const types: FriendType[] = ['teyze', 'abla', 'amca', 'simitci', 'balikci', 'abla', 'abla', 'teyze'];
   const out: Walker[] = [];
   for (const { r, i } of roads) {
     if (out.length >= 26) break;
@@ -937,10 +936,11 @@ function placeWalkers(world: World, seed: number, centres: number[][], ok: (s: S
     const [x, y] = pointAt(r, s0);
     if (!ok({ x, y, road: i, s: s0 }) || out.some((o) => Math.hypot(o.x - x, o.y - y) < 25)) continue;
     const type = types[Math.floor(rnd() * types.length)];
-    const mood: Mood = type === 'cocuk' ? 'kid' : type === 'simitci' || type === 'balikci' ? (rnd() < 0.6 ? 'shoo' : 'plain') : rnd() < 0.65 ? 'feeder' : 'plain';
+    // some young women cannot pass a cat without petting it: they come after it
+    const mood: Mood = type === 'abla' && rnd() < 0.35 ? 'fan' : type === 'simitci' || type === 'balikci' ? (rnd() < 0.6 ? 'shoo' : 'plain') : rnd() < 0.65 ? 'feeder' : 'plain';
     const w: Walker = {
       x, y, type, mood, road: i, s: s0, dir: rnd() < 0.5 ? 1 : -1, side: rnd() < 0.5 ? 1 : -1,
-      speed: type === 'cocuk' ? 1.5 : type === 'amca' || type === 'teyze' ? 0.95 : 1.25,
+      speed: type === 'amca' || type === 'teyze' ? 0.95 : 1.25,
       phase: rnd() * 6, heading: 0, moving: true, st: 'walk', t: 0, done: false, cool: 0,
     };
     onPavement(world, w);
@@ -988,9 +988,9 @@ function updateWalkers(g: Game, dt: number) {
         const l = d || 1;
         if (c.grounded && !c.mantle) move(w, c, ((c.x - p.x) / l) * 14, ((c.y - p.y) / l) * 14, 0.12, 0.4, c.z);
         g.events.push('hurt');
-      } else if (p.mood === 'kid' && d < 7) {
+      } else if (p.mood === 'fan' && d < 7) {
         p.st = 'chase'; p.t = 0;
-        say(g, p.x, p.y, pickLine('kid'));
+        say(g, p.x, p.y, pickLine('fan'));
       } else if (p.mood === 'plain' && d < 2.5) {
         p.cool = 20;
         say(g, p.x, p.y, pickLine('plain'));
@@ -1020,7 +1020,7 @@ function updateWalkers(g: Game, dt: number) {
         p.done = true; p.st = 'back'; p.t = 0;
         say(g, p.x, p.y, 'Yakaladım! Ne yumuşacıksın!');
         gain(g, c.x, c.y, 60, '#ff7aa2');
-        toast(g, 'Çocuk seni sevdi. Biraz da kedi olmak bu!', 2);
+        toast(g, 'Doya doya sevildin. Arada bu da güzel!', 2);
         g.events.push('friend');
       } else if (p.t > 7 || !low || d > 15) {
         p.st = 'back'; p.t = 0; p.cool = 12;
@@ -1045,7 +1045,7 @@ function updateWalkers(g: Game, dt: number) {
       t.got = true;
       c.stamina = 1;
       gain(g, t.x, t.y, POINTS.fish);
-      toast(g, 'Mama! Afiyet olsun, koşmaya da gücün geldi.', 1.8);
+      toast(g, 'Karnın doydu, koşacak gücün de geldi!', 1.8);
       g.events.push('fish');
     }
   }
@@ -1057,9 +1057,9 @@ function updateWalkers(g: Game, dt: number) {
 
 export const BASKET_Z = 0.95; // how high the basket hangs: the cat has to jump to reach it
 export const ERRAND: Record<Errand, { name: string; acc: string; from: string }> = {
-  ekmek: { name: 'ekmek', acc: 'ekmeği', from: 'fırının önünden' },
-  gazete: { name: 'gazete', acc: 'gazeteyi', from: 'bakkalın önünden' },
-  simit: { name: 'simit', acc: 'simidi', from: 'simitçiden' },
+  ekmek: { name: 'ekmek', acc: 'ekmeği', from: 'Fırının önünden' },
+  gazete: { name: 'gazete', acc: 'gazeteyi', from: 'Bakkalın önünden' },
+  simit: { name: 'simit', acc: 'simidi', from: 'Simitçiden' },
 };
 
 // Windows of houses on the streets around the start and the story's places.
@@ -1129,7 +1129,7 @@ function updateBaskets(g: Game, dt: number) {
     if (b.st === 'wait' && d < 9 && c.z < 3) {
       b.st = 'asked'; b.t = 0;
       say(g, b.x, b.y, `Kedicik! ${e.from} bana ${e.name} getirir misin?`);
-      toast(g, `Sepete ${e.name} götür: sepet yüksekte, zıplaman gerekecek.`, 3);
+      toast(g, `${e.acc[0].toLocaleUpperCase('tr')}${e.acc.slice(1)} sepete götür. Sepet yüksekte, zıplaman gerekecek.`, 3);
       g.events.push('meow');
     } else if (b.st === 'asked' && c.carry < 0 && d2(b.item.x, b.item.y, c.x, c.y) < 1.3 && c.z < 0.6) {
       b.st = 'carried'; b.t = 0;

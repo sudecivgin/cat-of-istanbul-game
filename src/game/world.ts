@@ -36,7 +36,7 @@ export interface World {
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-function b64(s: string) {
+export function b64(s: string) {
   const lut = new Uint8Array(128);
   for (let i = 0; i < 64; i++) lut[B64.charCodeAt(i)] = i;
   const clean = s.replace(/=+$/, '');

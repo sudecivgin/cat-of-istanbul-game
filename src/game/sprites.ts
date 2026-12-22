@@ -108,14 +108,11 @@ const OUTFIT: Record<FriendType, { body: string; extra: string }> = {
   simitci: { body: '#e8e3d8', extra: '#8a5a2b' },
   balikci: { body: '#2f6690', extra: '#f2c14e' },
   amca: { body: '#6c757d', extra: '#3d3d3d' },
-  cocuk: { body: '#ff8c42', extra: '#3a86ff' },
 };
 
 export function drawPerson(c: SkCanvas, type: FriendType) {
   const o = OUTFIT[type];
-  const k = type === 'cocuk' ? 0.75 : 1;
   c.save();
-  c.scale(k, k);
   shadow(c, 9);
   const skin = fill('#e9b48a');
   c.drawRect(R(-5, -10, 4, 10), fill('#2b2d42'));
